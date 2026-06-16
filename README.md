@@ -3,7 +3,7 @@
 对任意有足够公开语料的人物进行**多框架**系统性认知与心理侧写分析。
 
 - **工程化语料采集**：Tavily/SerpAPI/Brave 搜索 + 正文抓取 + YouTube 字幕 + 维基百科；强制采集批评性来源与行为事实类来源
-- **十一个可插拔分析框架**：core、big5、loc、cit、lta、operational-code、motives、values-hierarchy、interests、ems、dark-triad
+- **十二个可插拔分析框架**：core、big5、loc、cit、lta、operational-code、motives、values-hierarchy、interests、depth、ems、dark-triad
 - **强制引证链条**：每条结论带 `[Snn]` 编号，对应报告末尾参考文献；分析后自动做引文真实性机器校验
 - **结构化推理**：矛盾点走 ACH 竞争性假设矩阵；LTA 等维度有纯 Python 词频统计做客观锚点
 - **言行三角验证**：言语结论对照可核实行为记录，背离条目强制进矛盾日志
@@ -24,7 +24,7 @@ source .venv/bin/activate
 pip install -r requirements.txt
 
 # 采集 agent：自动采集公开语料时必需
-export DASHSCOPE_API_KEY=sk_xxx
+export DEEPSEEK_API_KEY=sk_xxx
 
 # 分析后端（二选一或都配置）
 # Claude Code：确保 `claude -p "hello"` 可运行，可用 ANTHROPIC_API_KEY 或本机登录态
@@ -41,7 +41,7 @@ export TAVILY_API_KEY=tvly_xxx            # 推荐，LLM-native
 ## CLI 使用
 
 ```bash
-# 默认框架组合（core+big5+loc+cit），自动抓取语料
+# 默认框架组合（core+big5+loc+cit+motives+values-hierarchy+depth），自动抓取语料
 python -m agent.agent --person "Jensen Huang" --mode deep --purpose "投资尽调"
 
 # 使用 Codex CLI 做分析
@@ -70,7 +70,7 @@ python -m agent.agent --person "Elon Musk" --frameworks all+dark-triad
 python -m agent.agent --person "Sam Altman" --mode deep \
   --corpus ./interviews/altman_2024.txt
 
-# 仅使用本地语料，跳过 Qwen 自动采集（不需要 DASHSCOPE_API_KEY）
+# 仅使用本地语料，跳过 DeepSeek 自动采集（不需要 DEEPSEEK_API_KEY）
 python -m agent.agent --person "Sam Altman" --skip-acquisition \
   --corpus ./interviews/altman_2024.txt
 
@@ -96,6 +96,7 @@ python -m agent.agent --person "李飞飞" --analysis-backend claude --claude-mo
 | `motives` | 三动机分析（nAch/nPow/nAff） | McClelland / Winter | 核心驱动：成就、控制还是归属 |
 | `values-hierarchy` | 价值观层级（取舍验证） | Schwartz | 宣称性 vs 显示性价值排序 |
 | `interests` | 利益结构图谱 | 自研（相关方+显示性偏好+激励） | 利益取向、激励拐点预测 |
+| `depth` | 深层结构与防御性叙事 | 自研综合 | 非表层动机、盲区、压力下叙事 |
 | `ems` | Early Maladaptive Schemas 早期图式 | Jeffrey Young | **伦理高门槛**，≥4 引证 |
 | `dark-triad` | 暗黑三联征 | Paulhus & Williams | **伦理极高门槛**，默认关闭，需 Big Five 交叉验证 |
 
@@ -105,7 +106,7 @@ python -m agent.agent --person "李飞飞" --analysis-backend claude --claude-mo
 
 | Preset | 激活框架 |
 |--------|---------|
-| `general`（默认） | core + big5 + loc + cit + motives + values-hierarchy |
+| `general`（默认） | core + big5 + loc + cit + motives + values-hierarchy + depth |
 | `business` | general 基础 + lta + interests |
 | `political` | general 基础 + lta + operational-code + interests |
 | `scholar` | 同 general |
@@ -191,9 +192,9 @@ pytest tests/test_corpus.py -v
 
 | 变量 | 作用 | 必需 |
 |------|------|------|
-| `DASHSCOPE_API_KEY` | Qwen 采集 agent 与相关性审计 | 自动采集必需；`--skip-acquisition` 可不需要 |
-| `DASHSCOPE_BASE_URL` | DashScope OpenAI-compatible endpoint | 可选 |
-| `DASHSCOPE_MODEL` | Qwen 采集模型 | 可选，默认 `qwen3.5-plus` |
+| `DEEPSEEK_API_KEY` | DeepSeek 采集 agent、Bio 提取与相关性审计 | 自动采集必需；`--skip-acquisition` 可不需要 |
+| `DEEPSEEK_BASE_URL` | DeepSeek OpenAI-compatible endpoint | 可选 |
+| `DEEPSEEK_MODEL` | DeepSeek 采集模型 | 可选，默认 `deepseek-v4-flash` |
 | `ANTHROPIC_API_KEY` | Claude Code 分析后端 | 使用 `--analysis-backend claude` 且无本机登录态时必需 |
 | `OPENAI_API_KEY` | Codex CLI 分析后端 | 使用 `--analysis-backend codex` 且无本机登录态时必需 |
 | `TAVILY_API_KEY` | Tavily 搜索引擎 | 可选，未设置则降级 DuckDuckGo |

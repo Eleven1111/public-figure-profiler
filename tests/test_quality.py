@@ -9,7 +9,7 @@ BIO = {
     "disambiguation": "founder of TestCorp",
 }
 
-def _mock_qwen(score):
+def _mock_deepseek(score):
     mock = MagicMock()
     mock.choices[0].message.content = f'{{"score": {score}, "reason": "test", "is_primary": true}}'
     return mock
@@ -19,7 +19,7 @@ def test_check_relevance_returns_score(monkeypatch):
         with patch("agent.acquisition.tools.quality.openai.OpenAI") as MockClient:
             mock_client = MagicMock()
             MockClient.return_value = mock_client
-            mock_client.chat.completions.create.return_value = _mock_qwen(8.5)
+            mock_client.chat.completions.create.return_value = _mock_deepseek(8.5)
 
             result = check_relevance(
                 "张三创办了TestCorp，他说...张三认为...张三表示...",

@@ -8,10 +8,10 @@ import openai
 
 
 def synthesize_bio(person: str, search_results: list[dict]) -> dict:
-    """Phase 0: call Qwen to extract a Bio identity anchor from initial search results.
+    """Phase 0: call DeepSeek to extract a Bio identity anchor from initial search results.
 
     Returns a dict with: name_variants, occupations, orgs, known_for, disambiguation.
-    Falls back to a minimal Bio if Qwen call fails.
+    Falls back to a minimal Bio if the model call fails.
     """
     snippets = "\n\n".join(
         f"来源: {r.get('url', '')}\n摘要: {r.get('content', r.get('snippet', ''))[:600]}"

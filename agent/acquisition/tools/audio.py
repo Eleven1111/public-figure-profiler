@@ -1,4 +1,4 @@
-"""Qwen 3.5 multimodal audio transcription."""
+"""DeepSeek-compatible multimodal audio transcription."""
 from __future__ import annotations
 
 import base64
@@ -10,9 +10,8 @@ import openai
 
 
 def transcribe_audio(audio_path: Path) -> str:
-    """Send audio to Qwen 3.5 multimodal for transcription.
+    """Send audio to the configured DeepSeek-compatible model for transcription.
 
-    Qwen 3.5 can process audio directly without a separate Whisper step.
     Returns the transcribed text, or empty string on failure.
     """
     if not audio_path or not audio_path.exists():

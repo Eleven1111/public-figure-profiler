@@ -1,4 +1,4 @@
-"""Qwen 3.5 tool-calling acquisition agent main loop."""
+"""DeepSeek tool-calling acquisition agent main loop."""
 from __future__ import annotations
 
 import json
@@ -117,7 +117,7 @@ TOOL_DEFINITIONS = [
     }},
     {"type": "function", "function": {
         "name": "transcribe_audio",
-        "description": "用 Qwen 多模态模型转录音频文件为文字",
+        "description": "用 DeepSeek 兼容模型转录音频文件为文字",
         "parameters": {"type": "object", "properties": {
             "audio_path": {"type": "string", "description": "download_audio 返回的本地路径"},
         }, "required": ["audio_path"]},
@@ -173,7 +173,7 @@ class AcquisitionLoop:
         min_total: int = 10,
         skip_audio: bool = False,
     ) -> list[dict]:
-        """Run the Qwen acquisition loop. Returns corpus dicts for analysis."""
+        """Run the DeepSeek acquisition loop. Returns corpus dicts for analysis."""
         api_key = os.environ.get("DEEPSEEK_API_KEY", "")
         if not api_key:
             raise RuntimeError(
@@ -212,7 +212,7 @@ class AcquisitionLoop:
             ]})
 
             if not msg.tool_calls:
-                print(f"[loop] Qwen finished after {self.iteration} iterations", file=sys.stderr)
+                print(f"[loop] DeepSeek finished after {self.iteration} iterations", file=sys.stderr)
                 break
 
             tool_results = []

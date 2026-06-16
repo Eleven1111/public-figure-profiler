@@ -13,7 +13,7 @@ def check_relevance(text: str, bio: dict, person_name: str) -> dict:
 
     Two-stage filter:
     1. Fast-fail if person name appears fewer than 2 times (saves API calls).
-    2. Qwen scores 0-10; returns dict with score, reason, mentions, is_primary.
+    2. DeepSeek scores 0-10; returns dict with score, reason, mentions, is_primary.
     """
     name_variants = bio.get("name_variants", [person_name])
     mention_count = sum(text.count(name) for name in name_variants)

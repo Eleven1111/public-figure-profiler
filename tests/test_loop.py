@@ -21,7 +21,7 @@ def _make_tool_call(name: str, args: dict, call_id: str = "call_1"):
     tc.function.arguments = json.dumps(args)
     return tc
 
-def _make_qwen_response(tool_calls=None, content=None):
+def _make_deepseek_response(tool_calls=None, content=None):
     msg = MagicMock()
     msg.tool_calls = tool_calls or []
     msg.content = content or ""
@@ -37,7 +37,7 @@ def test_loop_stops_when_no_tool_calls(tmp_path):
          patch("agent.acquisition.loop.openai.OpenAI") as MockClient:
         mock_client = MagicMock()
         MockClient.return_value = mock_client
-        mock_client.chat.completions.create.return_value = _make_qwen_response()
+        mock_client.chat.completions.create.return_value = _make_deepseek_response()
 
         result = loop.run(max_iterations=5, min_ab=5, min_total=10)
 
@@ -59,8 +59,8 @@ def test_loop_executes_search_web_tool(tmp_path):
         mock_client = MagicMock()
         MockClient.return_value = mock_client
         mock_client.chat.completions.create.side_effect = [
-            _make_qwen_response(tool_calls=[search_tc]),
-            _make_qwen_response(),
+            _make_deepseek_response(tool_calls=[search_tc]),
+            _make_deepseek_response(),
         ]
 
         loop.run(max_iterations=5, min_ab=5, min_total=10)
@@ -83,8 +83,8 @@ def test_loop_skips_low_relevance_content(tmp_path):
         mock_client = MagicMock()
         MockClient.return_value = mock_client
         mock_client.chat.completions.create.side_effect = [
-            _make_qwen_response(tool_calls=[search_tc]),
-            _make_qwen_response(),
+            _make_deepseek_response(tool_calls=[search_tc]),
+            _make_deepseek_response(),
         ]
 
         loop.run(max_iterations=5, min_ab=5, min_total=10)

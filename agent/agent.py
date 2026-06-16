@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Public Figure Profiler — Dual-Orchestrator Agent CLI.
 
-Phase 0: Qwen 3.5 synthesizes a Bio identity anchor from initial web search.
-Phase 1: Qwen 3.5 drives a tool-calling acquisition loop across 8+ platforms.
+Phase 0: DeepSeek synthesizes a Bio identity anchor from initial web search.
+Phase 1: DeepSeek drives a tool-calling acquisition loop across 8+ platforms.
 Phase 2: Claude Code and/or Codex CLI performs the psychological analysis.
 
 Usage:
@@ -171,7 +171,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--skip-acquisition",
         action="store_true",
-        help="跳过 Qwen 采集循环，仅使用 --corpus 提供的本地语料",
+        help="跳过 DeepSeek 采集循环，仅使用 --corpus 提供的本地语料",
     )
     parser.add_argument("--skip-audio", action="store_true", help="跳过音频下载和转录")
     parser.add_argument(
@@ -283,7 +283,7 @@ def main() -> None:
             published_date="",
         ))
 
-    # ── Phase 1: Qwen acquisition agent loop ─────────────────────────────────
+    # ── Phase 1: DeepSeek acquisition agent loop ─────────────────────────────
     if args.skip_acquisition:
         print("[phase1] 跳过采集 agent，仅使用本地语料", file=sys.stderr)
         corpus_sources = store.to_corpus_dicts()
