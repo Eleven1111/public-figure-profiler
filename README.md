@@ -1,209 +1,134 @@
-# Public Figure Profiler
+# Public Figure Profiler (v3)
 
-对任意有足够公开语料的人物进行**多框架**系统性认知与心理侧写分析。
-
-- **工程化语料采集**：Tavily/SerpAPI/Brave 搜索 + 正文抓取 + YouTube 字幕 + 维基百科；强制采集批评性来源与行为事实类来源
-- **十二个可插拔分析框架**：core、big5、loc、cit、lta、operational-code、motives、values-hierarchy、interests、depth、ems、dark-triad
-- **强制引证链条**：每条结论带 `[Snn]` 编号，对应报告末尾参考文献；分析后自动做引文真实性机器校验
-- **结构化推理**：矛盾点走 ACH 竞争性假设矩阵；LTA 等维度有纯 Python 词频统计做客观锚点
-- **言行三角验证**：言语结论对照可核实行为记录，背离条目强制进矛盾日志
-- **综合心智模型**：全框架压缩为一页「决策函数」——核心驱动 × 价值排序 × 利益约束
-- **人物档案库**：claims 注册表跨次合并 + 结论 diff + 可证伪预测台账（支持事后 resolve 校准命中率）
-
-支持两种使用方式：
-- **Claude Code Skill**：交互式，用户在场，随时调整
-- **Hermes Agent CLI**：自主运行，无人值守，产出文件
+基于公开语料证据链深度剖析公众人物的**真实决策函数**（注意什么、相信什么、在压力下保什么/弃什么、受何种思想模型驱动），以**《纽约客》级非虚构人物特稿 + 可溯源《证据与决策底稿》**双轨交付，并用**可结算预测台账**持续校准认知。
 
 ---
 
-## 安装
+## 核心特性（Feature Overview）
+
+- **零 Token 纯脚本薄传感器（`scripts/collect_evidence.py`）**：按「现状与行动 / 一手长访谈 / 批评与思想源流」三条证据线并发采集，打通 `defuddle`、`yt-dlp` + `youtube-transcript-api 1.2+`、`xreach` 与 Tavily/DDG，内置 URL/Hash/Shingle 三级去重、同源转载归组与中英混合真实篇幅计量（`length_units`）。
+- **精简推理内核（Core v3 + 3 正交按需透镜）**：终结传统多量表填表通胀，聚焦认识论边界（组织权限 vs 个人意愿）、发言推理链细读、思想源流四态核查、言行对账、ACH 竞争假设矩阵与条件预测卡。
+- **硬校验门禁（`agent/analysis/verify.py`）**：全量扫描带引号直引与无引号 `[Snn]` 事实引用，支持多源拆分 `[S02, S07]` 与跨语种意译识别；`0 引证` 直接阻断为 `EMPTY_CITATIONS`；导出失败引文黑名单并在特稿生成后执行二次校验（拦截分析黑话与非虚构硬伤）。
+- **双向人物档案库（`agent/dossier.py`）**：分析前自动预读历史 `claims.json` 与 `open` 状态预测，触发到期复盘与认知修正（Diff）；分析后统一 `high|medium|low` 置信度枚举并对相似情境自动归并去重。
+- **宿主原生优先 + 无硬编码模型批处理**：在 Antigravity / Codex 中直接以 Skill 驱动（零额外 API 成本），同时保留支持 `codex` / `claude` / `openai` 兼容接口的可选批处理 CLI。
+
+---
+
+## 安装与使用（Installation & Usage）
+
+### 1. 环境准备
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-
-# 采集 agent：自动采集公开语料时必需
-export DEEPSEEK_API_KEY=sk_xxx
-
-# 分析后端（二选一或都配置）
-# Claude Code：确保 `claude -p "hello"` 可运行，可用 ANTHROPIC_API_KEY 或本机登录态
-export ANTHROPIC_API_KEY=your_key_here
-# Codex CLI：确保 `codex exec "hello"` 可运行，可用本机登录态或 OpenAI API 配置
-export OPENAI_API_KEY=your_key_here
-
-# 搜索引擎（可选；未设置则降级 DuckDuckGo 免 Key 模式）
-export TAVILY_API_KEY=tvly_xxx            # 推荐，LLM-native
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
 ```
 
----
+在项目根目录创建 `.env`（已被 `.gitignore` 忽略，**切勿提交真实密钥**）：
 
-## CLI 使用
+```env
+TAVILY_API_KEY=your_tavily_key_here
+# 可选：若使用批处理 OpenAI 兼容后端
+# PROFILER_API_KEY=your_key
+# PROFILER_MODEL=your_model_name
+```
+
+可选本机增强工具：`defuddle`（网页转干净 Markdown）、`yt-dlp`（YouTube 检索）、`xreach`（X/Twitter 时间线）。
+
+### 2. 主推荐用法（三步工作流 / Skill 模式）
 
 ```bash
-# 默认框架组合（core+big5+loc+cit+motives+values-hierarchy+depth），自动抓取语料
-python -m agent.agent --person "Jensen Huang" --mode deep --purpose "投资尽调"
+# Step 1: 零 LLM Token 三线采集 + 自动预读历史档案
+.venv/bin/python scripts/collect_evidence.py --person "Dario Amodei" --role "Anthropic CEO" --mode deep
 
-# 使用 Codex CLI 做分析
-python -m agent.agent --person "Jensen Huang" --analysis-backend codex
+# Step 2: 由当前宿主前沿模型基于 evidence_pack.json 与 references/frameworks/core.md
+#         撰写《证据与决策底稿.md》（文末附 <=60 行 Ledger JSON）与《纽约客》特稿 .特稿.md
 
-# 同一份语料分别交给 Claude Code 和 Codex CLI 分析
-python -m agent.agent --person "Sam Altman" --analysis-backend both
+# Step 3: 硬校验门禁 + 特稿二次校验 + 双向档案落库
+.venv/bin/python -m agent.analysis.verify \
+  --report profiles/dario_amodei_20261202.md \
+  --evidence-pack artifacts/dario_amodei_20261202/evidence_pack.json \
+  --narrative profiles/dario_amodei_20261202.特稿.md \
+  --style-check
 
-# 商业人物 preset（自动叠加 lta）
-python -m agent.agent --person "任正非" --object-type business
-
-# 政治人物 preset（叠加 lta + operational-code）
-python -m agent.agent --person "Angela Merkel" --object-type political
-
-# 显式指定框架组合
-python -m agent.agent --person "Sam Altman" --mode deep \
-  --frameworks core,big5,loc,cit,lta,operational-code
-
-# 启用全部非伦理敏感框架
-python -m agent.agent --person "Elon Musk" --frameworks all
-
-# 启用全部 + dark-triad（需自己确认伦理门槛）
-python -m agent.agent --person "Elon Musk" --frameworks all+dark-triad
-
-# 附加本地语料（A 级）
-python -m agent.agent --person "Sam Altman" --mode deep \
-  --corpus ./interviews/altman_2024.txt
-
-# 仅使用本地语料，跳过 DeepSeek 自动采集（不需要 DEEPSEEK_API_KEY）
-python -m agent.agent --person "Sam Altman" --skip-acquisition \
-  --corpus ./interviews/altman_2024.txt
-
-# 指定分析模型
-python -m agent.agent --person "李飞飞" --analysis-backend codex --codex-model gpt-5.3-codex
-python -m agent.agent --person "李飞飞" --analysis-backend claude --claude-model claude-sonnet-4-6
+.venv/bin/python -m agent.dossier update \
+  --person "Dario Amodei" \
+  --input profiles/dario_amodei_20261202.md
 ```
 
----
-
-## 分析框架
-
-所有框架以独立 markdown 文件定义在 `references/frameworks/`，可单独启用。
-
-| 代号 | 名称 | 来源 | 适用 |
-|------|------|------|------|
-| `core` | 三层认知与心理画像 | 自研综合 | **默认强制，永远第一个** |
-| `big5` | Big Five / OCEAN 人格 | Costa & McCrae | 人格基线 |
-| `loc` | Locus of Control 控制点 | Julian Rotter | 归因风格、成败解释 |
-| `cit` | Critical Incident Technique 关键事件 | John Flanagan | 危机决策、拐点分析 |
-| `lta` | Leadership Trait Analysis 领导特质 | Margaret Hermann | 领导者（商业/政治） |
-| `operational-code` | 代码操作技术 | Alexander George | 政治/战略决策者 |
-| `motives` | 三动机分析（nAch/nPow/nAff） | McClelland / Winter | 核心驱动：成就、控制还是归属 |
-| `values-hierarchy` | 价值观层级（取舍验证） | Schwartz | 宣称性 vs 显示性价值排序 |
-| `interests` | 利益结构图谱 | 自研（相关方+显示性偏好+激励） | 利益取向、激励拐点预测 |
-| `depth` | 深层结构与防御性叙事 | 自研综合 | 非表层动机、盲区、压力下叙事 |
-| `ems` | Early Maladaptive Schemas 早期图式 | Jeffrey Young | **伦理高门槛**，≥4 引证 |
-| `dark-triad` | 暗黑三联征 | Paulhus & Williams | **伦理极高门槛**，默认关闭，需 Big Five 交叉验证 |
-
-### 对象类型预设
-
-通过 `--object-type` 快速套用组合：
-
-| Preset | 激活框架 |
-|--------|---------|
-| `general`（默认） | core + big5 + loc + cit + motives + values-hierarchy + depth |
-| `business` | general 基础 + lta + interests |
-| `political` | general 基础 + lta + operational-code + interests |
-| `scholar` | 同 general |
-| `artist` | 同 general |
-
-`--frameworks` 如果显式指定，会覆盖 `--object-type`。
-
----
-
-## 语料质量分级
-
-| 等级 | 类型 | 分析权重 |
-|------|------|---------|
-| A | 长篇未剪辑访谈、播客原稿、听证会证词、完整对谈转录 | 高 |
-| B | 专题深访、圆桌发言、长篇媒体报道 | 中高 |
-| C | 公开信、长文博客、Substack | 中 |
-| D | 声明、PR 稿、演讲稿、维基百科 | 低（参考） |
-
-**充分性判定**（由 `references/frameworks/core.md` 定义，按**独立来源数**计算——
-转载/编译/同一采访的多平台分发自动归并为 1 个独立来源）：
-- 充分：独立 A/B ≥3 篇且时间跨度 ≥2 年 → 正常执行
-- 偏少：独立 A/B 1–2 篇 → 整体置信度上限「中」
-- 不足：仅 C/D → 进入探索性草稿模式
-
----
-
-## 输出
-
-```
-profiles/
-├── jensen_huang_20260417.md              # Markdown 侧写报告（含参考文献章节）
-├── jensen_huang_20260417.json            # JSON 结构化数据（Deep Mode）
-├── jensen_huang_20260417.verification.md # 引文真实性校验报告（自动生成）
-└── jensen_huang_20260417_corpus/         # 语料缓存
-    ├── S01_a_grade.txt                   # 按 source_id 命名
-    ├── S02_b_grade.txt
-    ├── ...
-    └── corpus_manifest.json              # 包含 source_id / url / grade / published_date
-
-dossiers/                                 # 人物档案库（跨次分析沉淀）
-└── jensen_huang/
-    ├── dossier.json                      # 档案元信息 + 历次分析记录
-    ├── claims.json                       # 结论注册表（跨次合并，带变更历史）
-    ├── predictions.jsonl                 # 可证伪预测台账
-    └── diffs/diff_20260601_0900.md       # 与上次分析的结论对比
-```
-
-报告结构（Deep Mode）：
-- 先验申报 → 时间轴 → 言行三角验证 → 矛盾日志（ACH 矩阵）→ 各框架画像 →
-  综合心智模型（决策函数 + 三条最高置信预测）→ 置信度总览 → 研究局限性 → **参考文献**
-
-### 人物档案库 CLI
+### 3. 可选无人值守批处理 CLI
 
 ```bash
-# 查看档案的结论与预测
-python -m agent.dossier list --person "Jensen Huang"
-
-# 预测应验/落空后判定（持续校准置信度的真实含义）
-python -m agent.dossier resolve --person "Jensen Huang" --id P001 --outcome hit --note "已被新闻证实"
-
-# 按置信度统计预测命中率
-python -m agent.dossier calibration --person "Jensen Huang"
+PROFILER_MODEL=<your-model> .venv/bin/python -m agent.agent \
+  --person "Dario Amodei" \
+  --evidence-pack artifacts/dario_amodei_20261202/evidence_pack.json \
+  --object-type business \
+  --analysis-backend codex
 ```
 
----
-
-## 开发
+### 4. 档案管理与预测校准
 
 ```bash
-# 跑全部测试（127 个）
-pytest tests/ -v
-
-# 仅 agent 主流程测试
-pytest tests/test_agent.py -v
-
-# 仅语料管道测试
-pytest tests/test_corpus.py -v
+.venv/bin/python -m agent.dossier list --person "Dario Amodei"
+.venv/bin/python -m agent.dossier resolve --person "Dario Amodei" --id P001 --outcome hit --note "已于 2026-10 公告兑现"
+.venv/bin/python -m agent.dossier calibration --person "Dario Amodei"
 ```
 
 ---
 
-## 环境变量一览
+## 输出结构与校验（Output Structure）
 
-| 变量 | 作用 | 必需 |
-|------|------|------|
-| `DEEPSEEK_API_KEY` | DeepSeek 采集 agent、Bio 提取与相关性审计 | 自动采集必需；`--skip-acquisition` 可不需要 |
-| `DEEPSEEK_BASE_URL` | DeepSeek OpenAI-compatible endpoint | 可选 |
-| `DEEPSEEK_MODEL` | DeepSeek 采集模型 | 可选，默认 `deepseek-v4-flash` |
-| `ANTHROPIC_API_KEY` | Claude Code 分析后端 | 使用 `--analysis-backend claude` 且无本机登录态时必需 |
-| `OPENAI_API_KEY` | Codex CLI 分析后端 | 使用 `--analysis-backend codex` 且无本机登录态时必需 |
-| `TAVILY_API_KEY` | Tavily 搜索引擎 | 可选，未设置则降级 DuckDuckGo |
+| 产物 | 说明 |
+|---|---|
+| `artifacts/<slug>_<ts>/evidence_pack.json` | 结构化证据包（含三线统计、历史待结算预测与 `S01..Snn` 索引） |
+| `artifacts/<slug>_<ts>/health_check.md` | ≤20 行《三线语料覆盖体检单》与缺口告警 |
+| `profiles/<slug>_<ts>.特稿.md` | **主阅读交付**：《纽约客》风格人物特稿（零分析黑话 + 文末「关于这篇文章」） |
+| `profiles/<slug>_<ts>.md` | **查证底稿**：《证据与决策底稿》+ 文末 ≤60 行极简 Ledger JSON |
+| `profiles/<slug>_<ts>.verification.md` | 硬校验报告（直引覆盖率、无引号 `[Snn]` 存在性、特稿二次校验） |
+| `dossiers/<slug>/` | 跨时间复利档案（`claims.json`、`predictions.jsonl`、`diffs/`） |
 
 ---
 
-## 伦理声明
+## 目录树（Directory Tree）
 
-- 所有输出基于**公开表达**，不构成临床诊断
-- 不推测私人生活、家庭关系、健康状况、童年经历
-- EMS / Dark Triad 框架有强制伦理门槛和 disclaimer
-- 所有引证必须带 `[Snn]` 编号，禁止模型自造 URL 或来源
+```text
+public-figure-profiler/
+├── SKILL.md                        # 薄入口 Skill（<=50 行）
+├── scripts/
+│   └── collect_evidence.py         # 纯脚本三线薄传感器（0 LLM Token）
+├── agent/
+│   ├── agent.py                    # 可选批处理编排器
+│   ├── dossier.py                  # 双向人物档案库与预测校准 CLI
+│   ├── acquisition/tools/          # 确定性采集工具（youtube / search / podcast / quality / audio）
+│   ├── analysis/
+│   │   ├── prompt.py               # v3 Prompt 组装（无伪定量注入）
+│   │   ├── narrative.py            # 特稿翻译 Prompt（注入失败引文黑名单）
+│   │   ├── verify.py               # 硬校验门禁 + 特稿二次校验 CLI
+│   │   └── runner.py               # 无硬编码模型后端（codex / claude / openai）
+│   └── corpus/
+│       ├── dedupe.py               # URL / Hash / Shingle 三级去重与同源转载标记
+│       └── grader.py               # A/B/C/D 评级、立场分类与中英 length_units
+├── references/
+│   ├── frameworks/                 # Core v3 + 3 正交按需透镜（interests / operational-code / depth）
+│   ├── archive/                    # 已归档 8 个传统量表（仅显式点名时按需加载）
+│   ├── output-schema.md            # v3 底稿规范与 <=60 行极简 Ledger JSON
+│   ├── narrative-template.md       # 《纽约客》人物特稿模板
+│   └── validation-cases.md         # 认识论边界情境检验集
+├── tests/                          # 140+ 单元测试（含 verify.py 变异测试）
+├── LICENSE                         # MIT License
+└── README.md
+```
+
+---
+
+## 设计哲学（Design Philosophy）
+
+1. **工程的归脚本，推理的归大模型**：采集、去重、篇幅计量与引文回查全部由确定性 Python 脚本以 0 LLM Token 完成；大模型只专注高密度一手语料的细读、竞争假设证伪与非虚构叙事。
+2. **反伪定量、反填表通胀**：删掉噪声词频锚点与 8 重重叠量表，只保留一个高密度 Core v3 底座与至多一个按需透镜。
+3. **证据门禁绝不假绿**：0 引证即阻断，无引号行为事实断言同样校验来源存在性，未通过核验的引文硬性禁止进入特稿直引。
+4. **跨时间复利**：人物认知不是一次性静态文本，每次重跑强制对账旧预测，沉淀可检验的判断校准曲线。
+
+---
+
+## 许可证（License）
+
+本项目基于 [MIT License](LICENSE) 开源。

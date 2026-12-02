@@ -1,43 +1,48 @@
 ---
 name: public-figure-profiler
-description: >-
-  基于公开语料深入分析公众人物的性格特质、行事风格、心理机制、认知结构与思想源流，
-  用证据链解释行为及其边界，形成带时限、触发条件和证伪标准的未来行为情景。
-  适用于人物研究、公开叙事核查、理解领导者与决策者；支持 Quick 和 Deep 报告。
+description: "基于公开语料证据链深度剖析公众人物性格、压力取舍、思想源流与带证伪标准的未来行为预测（Deep 默认双产出：纽约客特稿 + 证据底稿）。"
 ---
 
-# 公开人物深度洞察
+# Public Figure Profiler（v3 薄传感器 + Core v3 + 推敲品控）
 
-让用户看清：这个人注意什么、相信什么、如何取舍、在哪些条件下改变，以及这些判断凭什么成立。深度来自可检验的解释，不来自心理学术语数量或确定的口吻。
+唯一源码真源：`/Users/na/na/Claudecode/public-figure-profiler`（下称 `$REPO`）。
 
-## 启动与范围
+## 启动范围与伦理边界
+- 从用户请求提取人物、目的、模式（默认 `Deep`，要简短结论则 `Quick`）、时间窗（默认未来 6–12 个月）；仅同名歧义时询问。
+- 只分析可核实公开记录与用户提供材料；不做临床诊断，不从外貌/身份推断心理，不编造童年经历，不把公司/权限约束直接归因个人性格。
 
-从用户请求提取人物、目的、深度、关注决策和时间窗；不重复询问已给信息。默认 Deep、一般人物理解、未来 6–12 个月，明确这些假定后开始。用户要简短结论则 Quick。仅在同名身份无法区分或关键范围不明时询问必要信息。
+## 主执行流（宿主原生模式，零额外 API 费）
 
-只分析可核实的公开活动和用户有权提供的材料。不做临床诊断，不从外貌、口音或群体身份推断心理特征，不从成年表现编造童年经历。公开履历和本人自述可溯源，但自述不等于已证实的心理成因。
+1. **纯脚本采集（0 LLM Token）**：运行薄传感器拉取三线语料（行动/一手长访谈/批评与源流）并自动预读 `dossiers/<slug>/` 待结算预测：
+   ```bash
+   $REPO/.venv/bin/python $REPO/scripts/collect_evidence.py --person "<人物>" [--role "<职务>"] [--x-handle "<handle>"] [--mode deep|quick]
+   ```
+   读体检单 `health_check.md`；若关键轨道缺失（如 A 级长访谈 < 2 或批评源 = 0），用 `ego-browser` 或定向检索补抓 1 轮。
 
-## 加载与执行
+2. **加载精简分析内核**：必读 `$REPO/references/frameworks/core.md` 与 `$REPO/references/output-schema.md`。按问题选挂 **0–1 个正交透镜**（商业尽调 → `interests.md`；政治/战略 → `operational-code.md`；追问成因 → `depth.md`）；除非用户点名，**不加载** `references/archive/` 旧量表。
 
-1. 读取 [agent/AGENT.md](agent/AGENT.md) 与 [输出规范](references/output-schema.md)，沿 Step 0–7 执行。自主流程中的“注入语料”在直接对话中指当前检索并编号的证据集。
-2. 两种模式都读取 [core](references/frameworks/core.md)；Deep 执行其中的分轨取材、发言细读、心理特征卡与思想源流卡，再完成四项综合分析。按问题读取 motives、values-hierarchy、interests、cit 等框架，不以全部启用代替分析。
-3. 当用户问“为什么形成这种模式”时，读取 [depth](references/frameworks/depth.md)。该框架允许未裁决、多个局部机制和无法解释的行为。
-4. 现有 Python 流水线是可选执行方式；先检查实际 CLI 帮助、后端与语料状态。后端不可用时用当前助手执行同一分析，不把只完成采集说成完成报告。不默认安装依赖。
+3. **撰写《证据与决策底稿.md》**：
+   - 若 `evidence_pack.json` 含历史 `open_predictions`，必须先写「历史预测到期复盘与认知修正（Diff）」。
+   - 关键事实与原话标 `[Snn]`；英文原文转中文表述时去引号改意译 + `[Snn]`。
+   - 文末附 ≤60 行极简 Ledger JSON（仅 `claims_summary`、`contradictions`、`prior_prediction_reviews`、`falsifiable_predictions`，置信度用 `high|medium|low`）。
 
-## 证据采集
+4. **硬校验门禁（必跑）**：
+   ```bash
+   $REPO/.venv/bin/python -m agent.analysis.verify --report <底稿.md> --evidence-pack <evidence_pack.json>
+   ```
+   `EMPTY_CITATIONS` 或存在 `unknown_source` / `unverified` 时先修正底稿或导出失败引文黑名单。
 
-优先用户语料、本人完整访谈/著作/演讲、决策当时的公告及行动记录，再用独立报道交叉核实。核对人物身份、事件时间、发布时间、原始出处和转载关系；多个转载只算一条独立证据。搜索摘要仅作线索，未读全文不伪装成已核验引证。
+5. **Deep 模式默认同步交付《纽约客》人物特稿（`.特稿.md`）**：
+   - 按 `$REPO/references/narrative-template.md` 将底稿翻译为面向普通读者的非虚构特稿（严禁黑名单直引与分析黑话，保留反例与文末「关于这篇文章」）。
+   - 对特稿跑二次校验与非虚构自检：
+     ```bash
+     $REPO/.venv/bin/python -m agent.analysis.verify --report <底稿.md> --evidence-pack <evidence_pack.json> --narrative <特稿.md> --style-check
+     ```
+   - 重要人物定稿可选走 1 轮 `tuiqiao`（推敲）新鲜上下文审读。
 
-围绕具体问题采集，覆盖成功与失败、常态与压力、不同时间及受众。追踪教育/职业训练、本人明确引用的作品与导师、概念首次出现及实际应用，不能从术语相似直接认定师承。最新职务、约束和预测所需状态应实时核实；仅限本地材料时说明截止时间。
+6. **双向档案落库**：
+   ```bash
+   $REPO/.venv/bin/python -m agent.dossier update --person "<人物>" --input <底稿.md>
+   ```
 
-Deep 同时采集三条证据线：现状与行动；长访谈中的追问、异议、认错及协作经历；本人提到的作品、人物、概念及其原始出处。官方公告充足不代表心理与思想材料充足。对关键缺口定向补查，按 core 记录已查范围与停止原因；无法补齐时缩小结论范围，不以履历和公司立场冒充人物深度。
-
-逐条分开记录：公开事实、本人自述、行为观察、机制假说、条件预测。无数据写未知，不填人格标签。引用保持原意并遵守来源引用限制，行动证据可用可定位的事实摘要，不伪造直接引语。
-
-## 用户交付
-
-- **Quick**：最多 3 个有证据的核心发现、最重要的替代解释，以及有依据时 1 条条件预测；不足时说明无法预测。
-- **Deep**：先给一页人物理解摘要，再呈现性格特质、行事风格、心理机制、发言推理链、思想源流、决策案例和预测卡。证据丰富时目标为 3–5 项有区别的心理发现、2–4 条思想源流；数量不是配额，缺口明确说明。JSON 保留来源、推断层级与反例，是报告副本，不能代替正文。
-- 将“他很理性”改成“在何种压力下，他优先核查什么、放弃什么、何时改主意”；区分最可能的选择、表达的承诺与用户希望发生的事情。
-- 特稿仅在需要叙事版时使用 [narrative-template](references/narrative-template.md)，将关键心理发现和思想来源写入具体片段，保留反例；不因追求单一主题丢失分析，也不新增心理成因。
-
-交付前检查：关键判断有出处、竞争解释未被隐藏、未把组织行为直接归因个人、知识来源未越级认定、预测可结算。使用 [情境检验](references/validation-cases.md) 检查边界；结构通过不等于预测有效性得到验证。
+> 可选无人值守批处理：`$REPO/.venv/bin/python -m agent.agent --person "<人物>" --evidence-pack <evidence_pack.json> --analysis-backend codex|openai`（模型名通过环境变量 `PROFILER_MODEL` 指定，严禁硬编码）。
