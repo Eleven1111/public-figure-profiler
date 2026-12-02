@@ -209,3 +209,64 @@ class TestSkipAcquisitionRequiresCorpus:
             from agent import agent as agent_mod
             agent_mod.main()
         # If we got here, parse-time validation accepted the combo.
+
+
+class TestAnalysisFallback:
+    def _corpus(self, tmp_path):
+        corpus = tmp_path / "lei.txt"
+        corpus.write_text("雷军 公开演讲内容。雷军 讨论长期投入和技术创新。", encoding="utf-8")
+        return corpus
+
+    def test_claude_failure_falls_back_to_codex(self, monkeypatch, tmp_path):
+        corpus = self._corpus(tmp_path)
+        out = tmp_path / "profiles"
+        artifacts = tmp_path / "artifacts"
+        monkeypatch.setattr(sys, "argv", [
+            "agent.py", "--person", "雷军",
+            "--skip-acquisition", "--corpus", str(corpus),
+            "--analysis-backend", "claude",
+            "--output-dir", str(out), "--artifacts-dir", str(artifacts),
+        ])
+
+        from unittest.mock import patch as _patch
+        with _patch("agent.agent.run_analysis") as mock_run:
+            mock_run.side_effect = [
+                RuntimeError("claude quota"),
+                ("# report", None),
+            ]
+            from agent import agent as agent_mod
+            agent_mod.main()
+
+        assert mock_run.call_count == 2
+        assert mock_run.call_args_list[0].kwargs["backend"] == "claude"
+        assert mock_run.call_args_list[1].kwargs["backend"] == "codex"
+        assert mock_run.call_args_list[1].kwargs["output_suffix"] == "codex_fallback"
+        assert list(out.glob("*codex_fallback.verification.md"))
+
+    def test_both_mode_continues_to_codex_when_claude_fails(
+        self, monkeypatch, tmp_path
+    ):
+        corpus = self._corpus(tmp_path)
+        out = tmp_path / "profiles"
+        artifacts = tmp_path / "artifacts"
+        monkeypatch.setattr(sys, "argv", [
+            "agent.py", "--person", "雷军",
+            "--skip-acquisition", "--corpus", str(corpus),
+            "--analysis-backend", "both",
+            "--output-dir", str(out), "--artifacts-dir", str(artifacts),
+        ])
+
+        from unittest.mock import patch as _patch
+        with _patch("agent.agent.run_analysis") as mock_run:
+            mock_run.side_effect = [
+                RuntimeError("claude quota"),
+                ("# codex report", None),
+            ]
+            from agent import agent as agent_mod
+            agent_mod.main()
+
+        assert mock_run.call_count == 2
+        assert mock_run.call_args_list[0].kwargs["backend"] == "claude"
+        assert mock_run.call_args_list[1].kwargs["backend"] == "codex"
+        assert mock_run.call_args_list[1].kwargs["output_suffix"] == "codex"
+        assert list(out.glob("*codex.verification.md"))

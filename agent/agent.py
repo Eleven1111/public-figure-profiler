@@ -353,19 +353,56 @@ def main() -> None:
         )
 
         suffix = backend if multi_backend else ""
-        markdown, json_data = run_analysis(
-            prompt_text=prompt,
-            backend=backend,
-            model=model,
-            output_dir=Path(args.output_dir),
-            slug=slug,
-            date_str=date_str,
-            output_suffix=suffix,
-        )
+        effective_backend = backend
+        effective_model = model
+        effective_suffix = suffix
+        try:
+            markdown, json_data = run_analysis(
+                prompt_text=prompt,
+                backend=backend,
+                model=model,
+                output_dir=Path(args.output_dir),
+                slug=slug,
+                date_str=date_str,
+                output_suffix=suffix,
+            )
+        except RuntimeError as exc:
+            if backend != "claude":
+                raise
+            if multi_backend:
+                print(
+                    f"[phase2] Claude 分析失败，跳过该后端并继续 Codex: {exc}",
+                    file=sys.stderr,
+                )
+                continue
+
+            effective_backend = "codex"
+            effective_model = resolve_analysis_model(
+                backend="codex",
+                generic_model=None,
+                claude_model=None,
+                codex_model=args.codex_model,
+            )
+            effective_suffix = "codex_fallback"
+            print(
+                f"[phase2] Claude 分析失败，改用 Codex fallback "
+                f"(model={effective_model or 'default'}): {exc}",
+                file=sys.stderr,
+            )
+            markdown, json_data = run_analysis(
+                prompt_text=prompt,
+                backend=effective_backend,
+                model=effective_model,
+                output_dir=Path(args.output_dir),
+                slug=slug,
+                date_str=date_str,
+                output_suffix=effective_suffix,
+            )
 
         # ── Phase 2.5: 引文真实性校验 ────────────────────────────────────────
         verification = verify_report(markdown, corpus_sources)
-        suffix_part = f"_{suffix}" if suffix else ""
+        suffix_part = f"_{effective_suffix}" if effective_suffix else ""
+        Path(args.output_dir).mkdir(parents=True, exist_ok=True)
         verify_path = (
             Path(args.output_dir) / f"{slug}_{date_str}{suffix_part}.verification.md"
         )
@@ -406,18 +443,25 @@ def main() -> None:
                     )
                     # 紧接超长分析调用后立即再调会撞限流冷却窗口（仅 init 即 exit 1）。
                     # 主动冷却一段，避免第一次必然失败、浪费一次尝试。
-                    if backend == "claude":
+                    if effective_backend == "claude":
                         print(
                             "[narrative] 分析后冷却 20s（规避限流）...", file=sys.stderr,
                         )
                         time.sleep(20)
                     print(
-                        f"[narrative] 生成特稿版（{backend}, model={model_label}）...",
+                        f"[narrative] 生成特稿版（{effective_backend}, "
+                        f"model={effective_model or 'default'}）...",
                         file=sys.stderr,
                     )
-                    narrative_text = run_backend(narrative_prompt, backend, model)
+                    narrative_text = run_backend(
+                        narrative_prompt, effective_backend, effective_model
+                    )
                     narrative_path = write_narrative(
-                        Path(args.output_dir), slug, date_str, narrative_text, suffix,
+                        Path(args.output_dir),
+                        slug,
+                        date_str,
+                        narrative_text,
+                        effective_suffix,
                     )
                     print(f"✓ 特稿   : {narrative_path}", file=sys.stderr)
                 except Exception as exc:
@@ -434,7 +478,7 @@ def main() -> None:
                     slug=slug,
                     report_json=json.loads(json_data),
                     date_str=date_str,
-                    backend_suffix=suffix,
+                    backend_suffix=effective_suffix,
                 )
                 print(f"[dossier] 档案已更新: {dossier_dir}/", file=sys.stderr)
             except Exception as exc:

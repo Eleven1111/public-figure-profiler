@@ -201,6 +201,11 @@ def _run_codex(prompt_text: str, model: str | None) -> str:
         cmd = [
             "codex",
             "exec",
+            # The user's global config may contain fields from a newer/older
+            # Codex build. Keep batch analysis isolated from that drift.
+            "--ignore-user-config",
+            "-c",
+            'model_reasoning_effort="high"',
             "--sandbox",
             "read-only",
             "--skip-git-repo-check",
