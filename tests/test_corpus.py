@@ -1,10 +1,8 @@
-"""单元测试：语料采集管道的纯函数层。
+"""单元测试：语料清洗与分级纯函数层。
 
-不测试网络调用（fetcher / wikipedia / youtube），仅测试可确定性的逻辑：
+仅测试可确定性的逻辑：
   - dedupe（URL 规范化、内容哈希、Jaccard 相似度）
   - grader（启发式评级）
-  - search.build_search_queries（查询生成）
-  - pipeline（source_id 分配、预算截断）
 """
 
 from __future__ import annotations
@@ -17,11 +15,6 @@ from agent.corpus.dedupe import (
     dedupe_sources,
 )
 from agent.corpus.grader import grade_source, grade_all
-from agent.corpus.pipeline import (
-    _assign_source_ids,
-    _truncate_to_budget,
-)
-from agent.corpus.search import build_search_queries
 
 
 # ── canonical_url ────────────────────────────────────────────────────────────
@@ -171,93 +164,3 @@ class TestGrader:
         assert sources[0]["grade"] == "D"
         assert "grade_reason" in sources[0]
         assert sources[1]["grade"] in ("B", "C", "D")
-
-
-# ── build_search_queries ────────────────────────────────────────────────────
-
-
-class TestBuildSearchQueries:
-    def test_english_generates_english_queries(self):
-        qs = build_search_queries("Dario Amodei", ["en"])
-        assert any("podcast transcript" in q for q in qs)
-        assert all('"Dario Amodei"' in q for q in qs)
-
-    def test_chinese_generates_chinese_queries(self):
-        qs = build_search_queries("任正非", ["zh"])
-        assert any("访谈全文" in q for q in qs)
-        assert all('"任正非"' in q for q in qs)
-
-    def test_both_languages_merges(self):
-        qs = build_search_queries("Elon Musk", ["en", "zh"])
-        has_en = any("podcast" in q for q in qs)
-        has_zh = any("访谈" in q for q in qs)
-        assert has_en and has_zh
-
-    def test_empty_languages_empty_queries(self):
-        assert build_search_queries("X", []) == []
-
-
-# ── pipeline helpers ────────────────────────────────────────────────────────
-
-
-class TestAssignSourceIds:
-    def test_sequential_numbering(self):
-        sources = [
-            {"grade": "B", "word_count": 100},
-            {"grade": "A", "word_count": 200},
-            {"grade": "D", "word_count": 50},
-        ]
-        _assign_source_ids(sources)
-        ids = [s["source_id"] for s in sources]
-        assert ids == ["S01", "S02", "S03"]
-
-    def test_a_grade_first(self):
-        sources = [
-            {"grade": "D", "word_count": 100},
-            {"grade": "A", "word_count": 200},
-            {"grade": "B", "word_count": 150},
-        ]
-        _assign_source_ids(sources)
-        # After sort A goes first
-        assert sources[0]["grade"] == "A"
-        assert sources[0]["source_id"] == "S01"
-        assert sources[-1]["grade"] == "D"
-
-    def test_longer_content_first_within_grade(self):
-        sources = [
-            {"grade": "A", "word_count": 100, "title": "short"},
-            {"grade": "A", "word_count": 500, "title": "long"},
-        ]
-        _assign_source_ids(sources)
-        assert sources[0]["title"] == "long"
-        assert sources[0]["source_id"] == "S01"
-
-    def test_zero_pad_format(self):
-        sources = [{"grade": "A", "word_count": 100} for _ in range(3)]
-        _assign_source_ids(sources)
-        for s in sources:
-            assert s["source_id"].startswith("S0")
-            assert len(s["source_id"]) == 3
-
-
-class TestTruncateToBudget:
-    def test_keeps_a_grade_preferentially(self):
-        sources = [
-            {"grade": "D", "word_count": 500},
-            {"grade": "B", "word_count": 200},
-            {"grade": "A", "word_count": 300},
-            {"grade": "C", "word_count": 100},
-        ]
-        result = _truncate_to_budget(sources, max_sources=2)
-        grades = [s["grade"] for s in result]
-        assert "A" in grades
-        assert "B" in grades
-        assert "D" not in grades
-
-    def test_no_truncation_when_under_budget(self):
-        sources = [{"grade": "A", "word_count": 100}]
-        result = _truncate_to_budget(sources, max_sources=10)
-        assert len(result) == 1
-
-    def test_empty_input(self):
-        assert _truncate_to_budget([], max_sources=5) == []

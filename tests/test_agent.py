@@ -197,10 +197,15 @@ class TestSkipAcquisitionRequiresCorpus:
     ):
         corpus = tmp_path / "c.txt"
         corpus.write_text("local content", encoding="utf-8")
+        out = tmp_path / "profiles"
+        artifacts = tmp_path / "artifacts"
         monkeypatch.setattr(sys, "argv", [
             "agent.py", "--person", "x",
             "--skip-acquisition", "--corpus", str(corpus),
             "--analysis-backend", "claude",
+            "--output-dir", str(out),
+            "--artifacts-dir", str(artifacts),
+            "--skip-narrative",
         ])
         # We don't want to actually call claude — patch the runner.
         from unittest.mock import patch as _patch

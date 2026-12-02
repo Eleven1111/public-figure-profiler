@@ -1,32 +1,26 @@
-"""语料采集工程化管道。
+"""语料清洗、去重与分级纯函数层。
 
 子模块：
-  search    — 多引擎搜索（Tavily / SerpAPI / Brave）
-  fetcher   — 网页正文抽取（trafilatura）
-  youtube   — YouTube 字幕抽取
-  wikipedia — 维基百科背景资料
-  dedupe    — 去重与相似度合并
-  grader    — LLM 语料二次评级
-  pipeline  — 管道编排
+  dedupe — URL 规范化、内容哈希、Jaccard 去重与同源转载标记
+  grader — 证据等级（A/B/C/D）与立场分类
 """
 
-from .pipeline import build_corpus, CorpusPipelineConfig
-from .search import web_search, SearchResult
-from .fetcher import fetch_article, Article
-from .youtube import fetch_youtube_transcript
-from .wikipedia import fetch_wikipedia_summary
-from .dedupe import dedupe_sources
-from .grader import grade_source
+from .dedupe import (
+    canonical_url,
+    content_hash,
+    dedupe_sources,
+    independent_ab_count,
+    mark_syndication,
+)
+from .grader import classify_stance, grade_all, grade_source
 
 __all__ = [
-    "build_corpus",
-    "CorpusPipelineConfig",
-    "web_search",
-    "SearchResult",
-    "fetch_article",
-    "Article",
-    "fetch_youtube_transcript",
-    "fetch_wikipedia_summary",
+    "canonical_url",
+    "content_hash",
     "dedupe_sources",
+    "independent_ab_count",
+    "mark_syndication",
+    "classify_stance",
+    "grade_all",
     "grade_source",
 ]

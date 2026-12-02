@@ -18,3 +18,9 @@ build/
 artifacts/
 dossiers/
 .omx/
+corpus_cache/
+checkpoint.md
+
+# Internal design docs (never commit to public repo)
+docs/superpowers/
+docs/internal/
