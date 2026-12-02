@@ -85,7 +85,9 @@ class TestResolveFrameworks:
         result = resolve_frameworks("all", None)
         assert "dark-triad" not in result
         assert "core" in result
-        assert "ems" in result
+        assert "interests" in result
+        assert "operational-code" in result
+        assert "depth" in result
 
     def test_all_plus_dark_triad_includes_it(self):
         result = resolve_frameworks("all+dark-triad", None)
@@ -101,8 +103,7 @@ class TestResolveFrameworks:
 
     def test_object_type_political_includes_operational_code(self):
         result = resolve_frameworks(None, "political")
-        assert "operational-code" in result
-        assert "lta" in result
+        assert result == ["core", "operational-code"]
 
     def test_explicit_overrides_object_type(self):
         result = resolve_frameworks("core", "political")
@@ -157,8 +158,10 @@ class TestAnalysisBackendSelection:
     def test_both_backend_selection(self):
         assert selected_analysis_backends("both") == ["claude", "codex"]
 
-    def test_default_claude_model(self):
-        assert resolve_analysis_model("claude", None, None, None) == "claude-sonnet-4-6"
+    def test_default_claude_model(self, monkeypatch):
+        monkeypatch.delenv("PROFILER_CLAUDE_MODEL", raising=False)
+        monkeypatch.delenv("PROFILER_MODEL", raising=False)
+        assert resolve_analysis_model("claude", None, None, None) is None
 
     def test_codex_uses_cli_default_without_model(self):
         assert resolve_analysis_model("codex", None, None, None) is None

@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
-"""Public Figure Profiler — Dual-Orchestrator Agent CLI.
+"""Public Figure Profiler v3 — Optional Batch CLI Orchestrator.
 
-Phase 0: DeepSeek synthesizes a Bio identity anchor from initial web search.
-Phase 1: DeepSeek drives a tool-calling acquisition loop across 8+ platforms.
-Phase 2: Claude Code and/or Codex CLI performs the psychological analysis.
+Recommended primary workflow is Host-Native Skill Mode:
+  1. `python scripts/collect_evidence.py --person "<name>"` (0 LLM tokens)
+  2. Host frontier model writes 《证据与决策底稿.md》 + 《纽约客》特稿 `.特稿.md`
+  3. `python -m agent.analysis.verify ...` + `python -m agent.dossier update ...`
 
-Usage:
-  python -m agent.agent --person "Dario Amodei" --mode deep --purpose "投资尽调"
-  python -m agent.agent --person "任正非" --skip-audio --object-type business
-  python -m agent.agent --person "李飞飞" --analysis-backend codex
-  python -m agent.agent --person "Obama" --identity '{"name_variants":["Obama"]}'
+This CLI remains available for unattended batch runs (with `--evidence-pack` or
+`--corpus`, zero hardcoded model names, and bidirectional dossier read/write).
 """
 from __future__ import annotations
 
@@ -26,39 +24,38 @@ from .acquisition.artifacts import ArtifactStore, Artifact
 from .acquisition.identity import synthesize_bio
 from .acquisition.loop import AcquisitionLoop
 from .acquisition.tools.search import search_web
-from .analysis.markers import markers_summary
 from .analysis.narrative import build_narrative_prompt, write_narrative
 from .analysis.prompt import build_prompt
 from .analysis.runner import (
-    DEFAULT_CLAUDE_MODEL,
     AnalysisBackend,
     run_analysis,
     run_backend,
 )
-from .analysis.verify import verify_report
+from .analysis.verify import verify_narrative, verify_report
 from .corpus.dedupe import independent_ab_count, mark_syndication
-from .dossier import update_dossier
+from .corpus.grader import length_units
+from .dossier import (
+    DEFAULT_DOSSIER_DIR,
+    format_prior_dossier_prompt,
+    load_prior_dossier,
+    update_dossier,
+)
 
 
-ALL_FRAMEWORKS = [
-    "core", "big5", "loc", "cit", "lta", "operational-code",
-    "motives", "values-hierarchy", "interests", "depth",
-    "ems", "dark-triad",
+ACTIVE_FRAMEWORKS = ["core", "interests", "operational-code", "depth"]
+ARCHIVED_FRAMEWORKS = [
+    "big5", "loc", "cit", "lta", "motives", "values-hierarchy", "ems", "dark-triad",
 ]
-DEFAULT_FRAMEWORKS = ["core", "big5", "loc", "cit", "motives", "values-hierarchy", "depth"]
-ANALYSIS_BACKENDS = ("claude", "codex", "both")
+ALL_FRAMEWORKS = ACTIVE_FRAMEWORKS + ARCHIVED_FRAMEWORKS
+DEFAULT_FRAMEWORKS = ["core"]
+ANALYSIS_BACKENDS = ("claude", "codex", "openai", "both")
+
 OBJECT_TYPE_PRESETS: dict[str, list[str]] = {
-    "business": [
-        "core", "big5", "loc", "cit", "lta",
-        "motives", "values-hierarchy", "interests", "depth",
-    ],
-    "political": [
-        "core", "big5", "loc", "cit", "lta", "operational-code",
-        "motives", "values-hierarchy", "interests", "depth",
-    ],
-    "scholar": DEFAULT_FRAMEWORKS,
-    "artist": DEFAULT_FRAMEWORKS,
-    "general": DEFAULT_FRAMEWORKS,
+    "business": ["core", "interests"],
+    "political": ["core", "operational-code"],
+    "scholar": ["core"],
+    "artist": ["core"],
+    "general": ["core"],
 }
 
 
@@ -66,7 +63,7 @@ def resolve_frameworks(raw: str | None, object_type: str | None) -> list[str]:
     if raw:
         token = raw.strip().lower()
         if token == "all":
-            return [f for f in ALL_FRAMEWORKS if f != "dark-triad"]
+            return list(ACTIVE_FRAMEWORKS)
         if token == "all+dark-triad":
             return list(ALL_FRAMEWORKS)
         requested = [f.strip() for f in token.split(",") if f.strip()]
@@ -90,7 +87,7 @@ def resolve_frameworks(raw: str | None, object_type: str | None) -> list[str]:
 
 def make_slug(name: str) -> str:
     slug = name.strip().lower()
-    slug = re.sub(r"[^\w\s一-鿿]", "", slug)
+    slug = re.sub(r"[^\w\s\u4e00-\u9fff]", "", slug)
     slug = re.sub(r"[\s-]+", "_", slug)
     return slug.strip("_")
 
@@ -107,13 +104,10 @@ def assess_corpus_adequacy(sources: list[dict]) -> str:
 
 
 def selected_analysis_backends(raw: str) -> list[AnalysisBackend]:
-    """Resolve CLI backend selection into concrete backends."""
     if raw == "both":
         return ["claude", "codex"]
-    if raw == "claude":
-        return ["claude"]
-    if raw == "codex":
-        return ["codex"]
+    if raw in ("claude", "codex", "openai"):
+        return [raw]  # type: ignore[list-item]
     raise ValueError(f"unsupported analysis backend: {raw}")
 
 
@@ -124,33 +118,58 @@ def resolve_analysis_model(
     codex_model: str | None,
     multi_backend: bool = False,
 ) -> str | None:
-    """Return the model to pass to a backend CLI."""
+    """Return the model to pass to a backend (zero hardcoded model IDs)."""
     if backend == "claude":
         return (
             claude_model
             or (None if multi_backend else generic_model)
-            or DEFAULT_CLAUDE_MODEL
+            or os.environ.get("PROFILER_CLAUDE_MODEL")
+            or os.environ.get("PROFILER_MODEL")
         )
     if backend == "codex":
-        return codex_model or (None if multi_backend else generic_model)
+        return (
+            codex_model
+            or (None if multi_backend else generic_model)
+            or os.environ.get("PROFILER_CODEX_MODEL")
+            or os.environ.get("PROFILER_MODEL")
+        )
+    if backend == "openai":
+        return generic_model or os.environ.get("PROFILER_MODEL")
     raise ValueError(f"unsupported analysis backend: {backend}")
 
 
 def load_framework_docs(frameworks: list[str], base_dir: Path) -> str:
     fw_dir = base_dir / "references" / "frameworks"
+    archive_dir = base_dir / "references" / "archive"
     chunks = []
     for fw in frameworks:
         path = fw_dir / f"{fw}.md"
         if not path.exists():
-            print(f"Warning: framework file missing: {path}", file=sys.stderr)
+            path = archive_dir / f"{fw}.md"
+        if not path.exists():
+            print(f"Warning: framework file missing: {fw}", file=sys.stderr)
             continue
         chunks.append(f"## 框架：{fw}\n\n{path.read_text(encoding='utf-8')}")
     return "\n\n---\n\n".join(chunks)
 
 
+def _load_evidence_pack(pack_path: Path) -> list[dict]:
+    pack = json.loads(pack_path.read_text(encoding="utf-8"))
+    sources = []
+    for s in pack.get("sources", []):
+        fp = Path(s["file_path"])
+        content = fp.read_text(encoding="utf-8", errors="ignore") if fp.exists() else ""
+        sources.append({**s, "content": content})
+    return sources
+
+
 def build_arg_parser() -> argparse.ArgumentParser:
+    default_backend = os.environ.get("PROFILER_ANALYSIS_BACKEND", "codex")
+    if default_backend not in ANALYSIS_BACKENDS:
+        default_backend = "codex"
+
     parser = argparse.ArgumentParser(
-        description="Public Figure Profiler — Dual-Orchestrator Agent",
+        description="Public Figure Profiler v3 — Batch Orchestrator",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--person", required=True, help="分析对象姓名")
@@ -159,19 +178,20 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--frameworks", default=None, metavar="LIST")
     parser.add_argument("--object-type", choices=list(OBJECT_TYPE_PRESETS), default=None)
 
-    # Identity override
     parser.add_argument(
         "--identity", default=None, metavar="JSON_OR_FILE",
         help="跳过 Phase 0，直接提供 Bio JSON 字符串或文件路径",
     )
-
-    # Acquisition controls
+    parser.add_argument(
+        "--evidence-pack", default=None, metavar="FILE",
+        help="直接加载 `scripts/collect_evidence.py` 生成的 evidence_pack.json（0 DeepSeek Token）",
+    )
     parser.add_argument("--max-iterations", type=int, default=25)
     parser.add_argument("--min-ab-sources", type=int, default=5)
     parser.add_argument(
         "--skip-acquisition",
         action="store_true",
-        help="跳过 DeepSeek 采集循环，仅使用 --corpus 提供的本地语料",
+        help="跳过采集，仅使用 --corpus 或 --evidence-pack 提供的语料",
     )
     parser.add_argument("--skip-audio", action="store_true", help="跳过音频下载和转录")
     parser.add_argument(
@@ -179,26 +199,22 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="手动提供语料文件（A 级，可多次）",
     )
 
-    # Analysis
     parser.add_argument(
         "--analysis-backend",
         choices=ANALYSIS_BACKENDS,
-        default="claude",
-        help="分析后端：claude、codex，或 both 分别运行两者",
+        default=default_backend,
+        help="分析后端：codex / claude / openai / both（默认读 PROFILER_ANALYSIS_BACKEND 或 codex）",
     )
-    parser.add_argument(
-        "--model",
-        default=None,
-        help="单一分析后端的模型名；both 模式请使用 --claude-model/--codex-model",
-    )
+    parser.add_argument("--model", default=None, help="单一分析后端的模型名")
     parser.add_argument("--claude-model", default=None, help="Claude Code 分析模型")
     parser.add_argument("--codex-model", default=None, help="Codex CLI 分析模型")
     parser.add_argument("--output-dir", default="./profiles")
     parser.add_argument("--artifacts-dir", default="./artifacts")
+    parser.add_argument("--dossier-dir", default=str(DEFAULT_DOSSIER_DIR))
     parser.add_argument(
         "--skip-narrative",
         action="store_true",
-        help="跳过 Step 7.5 特稿版生成（仅 deep mode 默认生成）",
+        help="跳过 Step 7.5 特稿版生成（Deep 模式默认同步产出特稿）",
     )
     return parser
 
@@ -225,10 +241,9 @@ def main() -> None:
     if args.analysis_backend == "both" and args.model:
         parser.error("both 模式下请使用 --claude-model 和/或 --codex-model，不要使用 --model")
 
-    if args.skip_acquisition and not args.corpus:
+    if args.skip_acquisition and not args.corpus and not args.evidence_pack:
         parser.error(
-            "--skip-acquisition 必须搭配 --corpus 至少一份本地语料文件 "
-            "（否则没有任何可分析的内容）。例：--skip-acquisition --corpus ./interview.txt"
+            "--skip-acquisition 必须搭配 --corpus 或 --evidence-pack 提供语料。"
         )
 
     print(f"[init] 激活框架: {', '.join(frameworks)}", file=sys.stderr)
@@ -238,89 +253,81 @@ def main() -> None:
     run_dir = Path(args.artifacts_dir) / f"{slug}_{date_str}"
     store = ArtifactStore(run_dir)
 
-    # ── Phase 0: Identity anchor ─────────────────────────────────────────────
-    if args.identity:
-        try:
-            if Path(args.identity).exists():
-                bio = json.loads(Path(args.identity).read_text())
-            else:
-                bio = json.loads(args.identity)
-        except Exception as e:
-            parser.error(f"--identity 解析失败: {e}")
-        print("[phase0] 使用用户提供的 Bio", file=sys.stderr)
-    elif args.skip_acquisition:
-        bio = {
-            "name_variants": [args.person],
-            "occupations": [],
-            "orgs": [],
-            "known_for": [],
-            "disambiguation": f"目标人物：{args.person}",
-        }
-        print("[phase0] 跳过采集，使用最简 Bio", file=sys.stderr)
+    if args.evidence_pack:
+        corpus_sources = _load_evidence_pack(Path(args.evidence_pack))
+        print(f"[phase1] 已从薄传感器证据包加载 {len(corpus_sources)} 条语料", file=sys.stderr)
     else:
-        print(f"[phase0] 合成 {args.person} 的 Bio 身份锚点...", file=sys.stderr)
-        init_results = search_web(f"{args.person} biography career", num_results=5)
-        init_results += search_web(f"{args.person} 简介 职业", num_results=5)
-        bio = synthesize_bio(args.person, init_results)
+        if args.identity:
+            try:
+                bio = json.loads(Path(args.identity).read_text()) if Path(args.identity).exists() else json.loads(args.identity)
+            except Exception as e:
+                parser.error(f"--identity 解析失败: {e}")
+        elif args.skip_acquisition:
+            bio = {
+                "name_variants": [args.person],
+                "occupations": [],
+                "orgs": [],
+                "known_for": [],
+                "disambiguation": f"目标人物：{args.person}",
+            }
+        else:
+            init_results = search_web(f"{args.person} biography career", num_results=5)
+            init_results += search_web(f"{args.person} 简介 职业", num_results=5)
+            bio = synthesize_bio(args.person, init_results)
 
-    bio_path = run_dir / "bio_anchor.json"
-    bio_path.write_text(json.dumps(bio, ensure_ascii=False, indent=2))
-    print(f"[phase0] Bio: {bio.get('disambiguation', '')}", file=sys.stderr)
+        (run_dir / "bio_anchor.json").write_text(json.dumps(bio, ensure_ascii=False, indent=2))
 
-    # ── User-provided corpus (A grade) ────────────────────────────────────────
-    for corpus_path in args.corpus:
-        p = Path(corpus_path)
-        if not p.exists():
-            print(f"Warning: corpus file not found: {p}", file=sys.stderr)
-            continue
-        content = p.read_text(encoding="utf-8")
-        sid = store.next_source_id()
-        store.save(Artifact(
-            source_id=sid, tool="user_file", platform="user",
-            url="", title=p.name, content=content,
-            grade="A", relevance_score=10.0, word_count=len(content.split()),
-            language="zh" if any("一" <= c <= "鿿" for c in content[:100]) else "en",
-            published_date="",
-        ))
+        for corpus_path in args.corpus:
+            p = Path(corpus_path)
+            if not p.exists():
+                print(f"Warning: corpus file not found: {p}", file=sys.stderr)
+                continue
+            content = p.read_text(encoding="utf-8")
+            sid = store.next_source_id()
+            store.save(Artifact(
+                source_id=sid, tool="user_file", platform="user",
+                url="", title=p.name, content=content,
+                grade="A", relevance_score=10.0, word_count=length_units(content),
+                language="zh" if any("\u4e00" <= c <= "\u9fff" for c in content[:100]) else "en",
+                published_date="",
+            ))
 
-    # ── Phase 1: DeepSeek acquisition agent loop ─────────────────────────────
-    if args.skip_acquisition:
-        print("[phase1] 跳过采集 agent，仅使用本地语料", file=sys.stderr)
-        corpus_sources = store.to_corpus_dicts()
-    else:
-        print(f"[phase1] 启动采集 agent（max_iterations={args.max_iterations}）...", file=sys.stderr)
-        loop = AcquisitionLoop(args.person, bio, store)
-        try:
-            corpus_sources = loop.run(
-                max_iterations=args.max_iterations,
-                min_ab=args.min_ab_sources,
-                min_total=10,
-                skip_audio=args.skip_audio,
-            )
-        except RuntimeError as exc:
-            print(f"Error: {exc}", file=sys.stderr)
-            sys.exit(2)
+        if args.skip_acquisition:
+            corpus_sources = store.to_corpus_dicts()
+        else:
+            loop = AcquisitionLoop(args.person, bio, store)
+            try:
+                corpus_sources = loop.run(
+                    max_iterations=args.max_iterations,
+                    min_ab=args.min_ab_sources,
+                    min_total=10,
+                    skip_audio=args.skip_audio,
+                )
+            except RuntimeError as exc:
+                print(f"Error: {exc}", file=sys.stderr)
+                sys.exit(2)
 
     if not corpus_sources:
         print("Error: 没有任何可用语料，终止分析。", file=sys.stderr)
         sys.exit(2)
 
     adequacy = assess_corpus_adequacy(corpus_sources)
-    ab_count = sum(1 for s in corpus_sources if s.get("grade") in ("A", "B"))
     ind_ab = independent_ab_count(corpus_sources)
-    syndicated = sum(1 for s in corpus_sources if s.get("syndication_of"))
-    print(
-        f"[corpus] 充分性: {adequacy} (独立A/B={ind_ab}, 原始A/B={ab_count}, "
-        f"转载/同源={syndicated}, 总={len(corpus_sources)})",
-        file=sys.stderr,
-    )
+    print(f"[corpus] 充分性: {adequacy} (独立A/B={ind_ab}, 总={len(corpus_sources)})", file=sys.stderr)
 
-    # ── Phase 2: CLI analysis ────────────────────────────────────────────────
+    # Pre-read prior dossier for longitudinal diff & open prediction review
+    dossier_base = Path(args.dossier_dir)
+    prior_dossier = load_prior_dossier(args.person, slug=slug, base_dir=dossier_base)
+    prior_dossier_block = format_prior_dossier_prompt(prior_dossier)
+    if prior_dossier.get("open_predictions"):
+        print(
+            f"[dossier] 已预读历史档案：{len(prior_dossier['open_predictions'])} 条待结算预测",
+            file=sys.stderr,
+        )
+
     agent_md = agent_md_path.read_text(encoding="utf-8")
     output_schema = schema_path.read_text(encoding="utf-8")
     framework_docs = load_framework_docs(frameworks, base)
-
-    markers_block = markers_summary(corpus_sources)
 
     prompt = build_prompt(
         person=args.person,
@@ -332,7 +339,7 @@ def main() -> None:
         agent_md=agent_md,
         framework_docs=framework_docs,
         output_schema=output_schema,
-        markers_block=markers_block,
+        prior_dossier_block=prior_dossier_block,
     )
 
     backends = selected_analysis_backends(args.analysis_backend)
@@ -345,13 +352,6 @@ def main() -> None:
             codex_model=args.codex_model,
             multi_backend=multi_backend,
         )
-        model_label = model or "default"
-        print(
-            f"[phase2] 调用 {backend} 分析后端（model={model_label}, "
-            f"语料 {len(prompt):,} chars）...",
-            file=sys.stderr,
-        )
-
         suffix = backend if multi_backend else ""
         effective_backend = backend
         effective_model = model
@@ -370,25 +370,12 @@ def main() -> None:
             if backend != "claude":
                 raise
             if multi_backend:
-                print(
-                    f"[phase2] Claude 分析失败，跳过该后端并继续 Codex: {exc}",
-                    file=sys.stderr,
-                )
                 continue
-
             effective_backend = "codex"
             effective_model = resolve_analysis_model(
-                backend="codex",
-                generic_model=None,
-                claude_model=None,
-                codex_model=args.codex_model,
+                backend="codex", generic_model=None, claude_model=None, codex_model=args.codex_model
             )
             effective_suffix = "codex_fallback"
-            print(
-                f"[phase2] Claude 分析失败，改用 Codex fallback "
-                f"(model={effective_model or 'default'}): {exc}",
-                file=sys.stderr,
-            )
             markdown, json_data = run_analysis(
                 prompt_text=prompt,
                 backend=effective_backend,
@@ -399,34 +386,21 @@ def main() -> None:
                 output_suffix=effective_suffix,
             )
 
-        # ── Phase 2.5: 引文真实性校验 ────────────────────────────────────────
+        # Phase 2.5: Hard Verification Gate
         verification = verify_report(markdown, corpus_sources)
         suffix_part = f"_{effective_suffix}" if effective_suffix else ""
         Path(args.output_dir).mkdir(parents=True, exist_ok=True)
-        verify_path = (
-            Path(args.output_dir) / f"{slug}_{date_str}{suffix_part}.verification.md"
-        )
+        verify_path = Path(args.output_dir) / f"{slug}_{date_str}{suffix_part}.verification.md"
         verify_path.write_text(verification.to_markdown(), encoding="utf-8")
         print(
-            f"[verify] 引证 {verification.total} 条，通过率 {verification.pass_rate:.1%} "
-            f"(未验证 {verification.count('unverified')}, "
-            f"来源不存在 {verification.count('unknown_source')}) → {verify_path}",
+            f"[verify] 状态={verification.gate_status} 引证={verification.total_citations} "
+            f"通过率={verification.pass_rate:.1%} → {verify_path}",
             file=sys.stderr,
         )
 
-        # ── Phase 2.6: 特稿版生成（仅 Deep Mode）────────────────────────────
+        # Phase 2.6: Narrative Profile (Deep Mode default) + Failed-Quote Blacklist + Secondary Check
         if args.mode == "deep" and not args.skip_narrative:
-            if not narrative_tpl_path.exists():
-                print(
-                    f"[narrative] 跳过：模版缺失 {narrative_tpl_path}",
-                    file=sys.stderr,
-                )
-            elif len(markdown) < 1024:
-                print(
-                    "[narrative] 跳过：技术报告异常短，不足以改写特稿",
-                    file=sys.stderr,
-                )
-            else:
+            if narrative_tpl_path.exists() and len(markdown) >= 1024:
                 try:
                     tech_filename = f"{slug}_{date_str}{suffix_part}.md"
                     narrative_prompt = build_narrative_prompt(
@@ -435,42 +409,34 @@ def main() -> None:
                         technical_markdown=markdown,
                         narrative_template=narrative_tpl_path.read_text(encoding="utf-8"),
                         verification_summary=(
-                            f"技术版共 {verification.total} 条引证，"
+                            f"底稿门禁={verification.gate_status}，总引证 {verification.total_citations} 条，"
                             f"通过率 {verification.pass_rate:.0%}"
                         ),
                         technical_filename=tech_filename,
                         technical_json=json_data or "",
+                        failed_quotes_block=verification.failed_quotes_markdown(),
                     )
-                    # 紧接超长分析调用后立即再调会撞限流冷却窗口（仅 init 即 exit 1）。
-                    # 主动冷却一段，避免第一次必然失败、浪费一次尝试。
                     if effective_backend == "claude":
-                        print(
-                            "[narrative] 分析后冷却 20s（规避限流）...", file=sys.stderr,
-                        )
                         time.sleep(20)
-                    print(
-                        f"[narrative] 生成特稿版（{effective_backend}, "
-                        f"model={effective_model or 'default'}）...",
-                        file=sys.stderr,
-                    )
-                    narrative_text = run_backend(
-                        narrative_prompt, effective_backend, effective_model
-                    )
+                    narrative_text = run_backend(narrative_prompt, effective_backend, effective_model)
                     narrative_path = write_narrative(
-                        Path(args.output_dir),
-                        slug,
-                        date_str,
+                        Path(args.output_dir), slug, date_str, narrative_text, effective_suffix
+                    )
+                    nar_check = verify_narrative(
                         narrative_text,
-                        effective_suffix,
+                        corpus_sources,
+                        failed_blacklist=verification.failed_quotes_blacklist(),
+                        run_style_selfcheck=True,
                     )
-                    print(f"✓ 特稿   : {narrative_path}", file=sys.stderr)
+                    verify_path.write_text(
+                        verification.to_markdown() + "\n---\n\n" + nar_check.to_markdown(),
+                        encoding="utf-8",
+                    )
+                    print(f"✓ 特稿   : {narrative_path} (二次校验={'PASSED' if nar_check.passed else 'FAILED'})", file=sys.stderr)
                 except Exception as exc:
-                    print(
-                        f"[narrative] 特稿生成失败（不影响技术报告）: {exc}",
-                        file=sys.stderr,
-                    )
+                    print(f"[narrative] 特稿生成失败: {exc}", file=sys.stderr)
 
-        # ── Phase 3: 人物档案库沉淀 ──────────────────────────────────────────
+        # Phase 3: Bidirectional Dossier Update
         if json_data:
             try:
                 dossier_dir = update_dossier(
@@ -479,10 +445,11 @@ def main() -> None:
                     report_json=json.loads(json_data),
                     date_str=date_str,
                     backend_suffix=effective_suffix,
+                    base_dir=dossier_base,
                 )
                 print(f"[dossier] 档案已更新: {dossier_dir}/", file=sys.stderr)
             except Exception as exc:
-                print(f"[dossier] 档案更新失败（不影响报告）: {exc}", file=sys.stderr)
+                print(f"[dossier] 档案更新失败: {exc}", file=sys.stderr)
 
     print(f"✓ Artifacts: {run_dir}/", file=sys.stderr)
 

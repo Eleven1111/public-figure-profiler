@@ -1,5 +1,16 @@
-"""Build the full analysis prompt passed to claude CLI."""
+"""Build the v3 analysis prompt (Core v3 + <=1 optional lens + prior dossier + slim Ledger JSON)."""
 from __future__ import annotations
+
+import re
+
+
+def split_prompt_messages(prompt_text: str) -> tuple[str, str]:
+    """Extract (system, user) strings from `<system>...</system><user>...</user>` for SDK backends."""
+    sys_m = re.search(r"<system>\s*(.*?)\s*</system>", prompt_text, re.S)
+    usr_m = re.search(r"<user>\s*(.*?)\s*</user>", prompt_text, re.S)
+    if sys_m and usr_m:
+        return sys_m.group(1), usr_m.group(1)
+    return "", prompt_text
 
 
 def build_prompt(
@@ -13,14 +24,15 @@ def build_prompt(
     framework_docs: str,
     output_schema: str,
     markers_block: str = "",
+    prior_dossier_block: str = "",
 ) -> str:
-    """Assemble system + user content into a single stdin prompt for claude -p."""
+    """Assemble system + user content for analysis (no forced pseudo-quantitative markers)."""
     adequacy_notes = {
         "sufficient": "",
-        "sparse": "\n⚠️ 语料偏少（A/B级来源不足3篇），整体置信度上限为「中」。",
+        "sparse": "\n⚠️ 语料偏少（独立 A/B 级来源不足 3 篇），整体置信度上限为 `medium`。",
         "insufficient": (
-            "\n⚠️ 语料不足（仅有C/D级来源），"
-            "所有结论置信度最高为「低」，以探索性草稿模式输出。"
+            "\n⚠️ 语料不足（仅有 C/D 级来源），"
+            "所有结论置信度最高为 `low`，以探索性草稿模式输出。"
         ),
     }
 
@@ -41,8 +53,8 @@ def build_prompt(
         ]
         if s.get("published_date"):
             meta.append(f"发布: {s['published_date']}")
-        if s.get("origin"):
-            meta.append(f"工具: {s['origin']}")
+        if s.get("origin") or s.get("platform"):
+            meta.append(f"渠道: {s.get('origin') or s.get('platform')}")
         if s.get("title"):
             meta.append(f"标题: {s['title']}")
         if s.get("stance") and s["stance"] != "neutral":
@@ -75,29 +87,31 @@ def build_prompt(
 
 ---
 
-# 输出格式规范
+# 输出格式规范（v3）
 
 {output_schema}"""
 
+    prior_section = f"{prior_dossier_block}\n\n" if prior_dossier_block else ""
+    optional_markers = f"{markers_block}\n\n" if markers_block else ""
+
     user_block = (
-        f"请对以下公开人物进行{'完整' if mode == 'deep' else '快速'}心理侧写分析。\n\n"
+        f"请对以下公开人物进行{'深度' if mode == 'deep' else '快速'}洞察分析。\n\n"
         f"**分析目标：** {person}\n"
         f"**分析目的：** {purpose}\n"
         f"**分析模式：** {mode.upper()} MODE\n"
         f"**本次激活框架：** {framework_list}"
         f"{adequacy_notes[adequacy]}\n\n"
+        f"{prior_section}"
         f"**已收集语料（共 {len(corpus_sources)} 篇，已预分配 source_id）：**\n\n"
         f"{corpus_text if corpus_sources else '（无语料，无法分析）'}\n\n"
-        + (f"{markers_block}\n\n" if markers_block else "")
-        +
-        "请严格按照 AGENT.md 中的 Step 0 → Step 7 流程执行。\n\n"
-        "**输出结构（强制，不可省略或合并）：**\n"
-        "1. **先输出完整 Markdown 叙事报告** — 严格遵循 output-schema.md 中的「Markdown 报告模板（Deep Mode）」，"
-        "包含所有章节：分析元信息、先验 vs 实际、认知转折点时间轴、矛盾日志、"
-        "画像主体（§1–§N，按启用框架逐节展开，每节有原文引证 [Snn] 和行为预测）、"
-        "置信度总览、研究局限性、参考文献。每一节都必须有实质内容，不得用「见 JSON」替代。\n"
-        "2. **报告写完后**，在最末尾追加一个 ```json ... ``` 代码块（符合 output-schema.md 的 JSON Schema）。\n\n"
-        "JSON 是报告的结构化副本，不能替代叙事报告本身。"
+        f"{optional_markers}"
+        "请严格遵循 Core v3 认识论边界，聚焦真实取舍、压力反应、发言推理链、思想源流与言行对账。\n\n"
+        "**输出结构（强制）：**\n"
+        "1. **先输出完整《证据与决策底稿》（Markdown）** — 关键事实与原话必须标注 `[Snn]`；"
+        "若英文原文需中文引述，去引号改意译并标 `[Snn]`，不得伪造中文直引。\n"
+        "2. **文末仅附一个 ≤60 行的极简 Ledger ```json ... ``` 代码块** — 只含需落库的 "
+        "`claims_summary`、`contradictions`、`prior_prediction_reviews`、`falsifiable_predictions`，"
+        "不要把整篇报告再翻译一遍成 JSON。"
     )
 
     return f"<system>\n{system_block}\n</system>\n\n<user>\n{user_block}\n</user>"

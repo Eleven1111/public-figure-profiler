@@ -62,7 +62,8 @@ def test_run_analysis_calls_codex_cli(tmp_path):
 
     call_args = mock_run.call_args
     cmd = call_args[0][0]
-    assert cmd[:2] == ["codex", "exec"]
+    assert cmd[0].endswith("codex")
+    assert cmd[1] == "exec"
     assert "--ignore-user-config" in cmd
     assert 'model_reasoning_effort="high"' in cmd
     assert "--model" in cmd

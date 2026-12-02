@@ -102,9 +102,38 @@ def test_update_dossier_writes_files_and_diff(tmp_path):
     diffs = list((d2 / "diffs").glob("*.md"))
     assert len(diffs) == 1
     assert "削弱" in diffs[0].read_text()
-    # 预测继续追加且编号递增
+    # 相同预测情境自动归并去重，不产生重复 P002；新情境才递增
     preds2 = (d2 / "predictions.jsonl").read_text().strip().splitlines()
-    assert json.loads(preds2[-1])["id"] == "P002"
+    assert len(preds2) == 1
+    assert json.loads(preds2[0])["id"] == "P001"
+
+    # 测试分析前预读 + 中文置信度归一化 + 真正新预测递增
+    from agent.dossier import format_prior_dossier_prompt, load_prior_dossier, normalize_confidence
+    prior = load_prior_dossier("Test Person", slug="test_person", base_dir=tmp_path)
+    assert prior["exists"] is True
+    assert len(prior["open_predictions"]) == 1
+    assert "P001" in format_prior_dossier_prompt(prior)
+    assert normalize_confidence("高（70%+）") == "high"
+    assert normalize_confidence("低") == "low"
+
+    v3 = json.loads(json.dumps(REPORT_V1))
+    v3["synthesis"]["top_predictions"] = [
+        {
+            "scenario": "监管机构发起反垄断审查",
+            "behavior": "优先与地方政府达成合规和解并拆分非核心业务",
+            "horizon": "12个月",
+            "confidence": "高（70%+）",
+            "based_on": ["S02"],
+        }
+    ]
+    d3 = update_dossier(
+        person="Test Person", slug="test_person",
+        report_json=v3, date_str="20260701_0000", base_dir=tmp_path,
+    )
+    preds3 = [json.loads(l) for l in (d3 / "predictions.jsonl").read_text().strip().splitlines()]
+    assert len(preds3) == 2
+    assert preds3[-1]["id"] == "P002"
+    assert preds3[-1]["confidence"] == "high"
 
 
 def test_resolve_and_calibration(tmp_path):
