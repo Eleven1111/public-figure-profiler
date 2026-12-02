@@ -4,6 +4,7 @@ from agent.analysis.verify import (
     extract_citations,
     quote_coverage,
     verify_narrative,
+    verify_psychology,
     verify_report,
 )
 
@@ -94,3 +95,36 @@ def test_verify_narrative_catches_jargon_and_blacklisted_quotes():
     assert "内控型" in nrep.jargon_leaks
     assert "nPow" in nrep.jargon_leaks
     assert len(nrep.blacklisted_quote_leaks) == 1
+
+
+def test_verify_psychology_passes_full_three_layer_dossier():
+    md = (
+        "## 四、性格特质、心理侧写与压力下的真实取舍\n"
+        "- **特质倾向**：高审慎、强秩序感与高认知复杂度 [S01]。\n"
+        "- **行事风格**：危机时刻先定底线再求共识 [S01]。\n"
+        "- **心理解释**：底层存在对失控的防御与道德自洽需求 [S02]。\n"
+        "### 跨受众敏感度对比\n"
+        "面对同行播客与监管机构时修辞明显偏移 [S02]。\n"
+        "### 深层张力与高频隐喻\n"
+        "反复使用物理边界隐喻，构成长期深层张力 [S01]。\n"
+    )
+    prep = verify_psychology(md)
+    assert prep.passed
+    assert prep.missing_items == []
+    assert "PASSED" in prep.to_markdown()
+
+
+def test_verify_psychology_blocks_business_only_dossier():
+    """Guard test: a business/policy-only dossier without explanation/audience/depth MUST FAIL."""
+    md = (
+        "## 四、性格特质、压力反应与真实取舍\n"
+        "2024 年公司调整了商业定价与云厂商合作条款，在监管压力下采取了务实妥协 [S01]。\n"
+        "在商业竞争中更重视长期护城河与企业客户留存 [S02]。\n"
+    )
+    prep = verify_psychology(md)
+    assert not prep.passed
+    assert not prep.has_explanation_layer
+    assert not prep.has_audience_sensitivity
+    assert not prep.has_depth_representation
+    assert len(prep.missing_items) == 3
+    assert "FAILED" in prep.to_markdown()

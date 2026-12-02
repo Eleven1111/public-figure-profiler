@@ -7,8 +7,8 @@
 ## 核心特性（Feature Overview）
 
 - **零 Token 纯脚本薄传感器（`scripts/collect_evidence.py`）**：按「现状与行动 / 一手长访谈 / 批评与思想源流」三条证据线并发采集，打通 `defuddle`、`yt-dlp` + `youtube-transcript-api 1.2+`、`xreach` 与 Tavily/DDG，内置 URL/Hash/Shingle 三级去重、同源转载归组与中英混合真实篇幅计量（`length_units`）。
-- **精简推理内核（Core v3 + 3 正交按需透镜）**：终结传统多量表填表通胀，聚焦认识论边界（组织权限 vs 个人意愿）、发言推理链细读、思想源流四态核查、言行对账、ACH 竞争假设矩阵与条件预测卡。
-- **硬校验门禁（`agent/analysis/verify.py`）**：全量扫描带引号直引与无引号 `[Snn]` 事实引用，支持多源拆分 `[S02, S07]` 与跨语种意译识别；`0 引证` 直接阻断为 `EMPTY_CITATIONS`；导出失败引文黑名单并在特稿生成后执行二次校验（拦截分析黑话与非虚构硬伤）。
+- **精简推理内核（Core v3 + Deep 默认双挂 `depth` + 按需场景透镜）**：终结传统多量表填表通胀，Deep 人物剖析默认双挂 `core.md` + `depth.md`（另可选挂 `interests` / `operational-code`），确保三层心理侧写、跨受众敏感度与认识论边界、发言推理链、思想源流、言行对账、ACH 矩阵和条件预测卡完整落地。
+- **硬校验门禁（`agent/analysis/verify.py`）**：全量扫描带引号直引与无引号 `[Snn]` 事实引用，支持多源拆分 `[S02, S07]` 与跨语种意译识别；`0 引证` 直接阻断为 `EMPTY_CITATIONS`；Deep 模式启用 `--require-psychology` 强校验三层心理侧写、跨受众敏感度与深层表征；导出失败引文黑名单并在特稿生成后执行二次校验。
 - **双向人物档案库（`agent/dossier.py`）**：分析前自动预读历史 `claims.json` 与 `open` 状态预测，触发到期复盘与认知修正（Diff）；分析后统一 `high|medium|low` 置信度枚举并对相似情境自动归并去重。
 - **宿主原生优先 + 无硬编码模型批处理**：在 Antigravity / Codex 中直接以 Skill 驱动（零额外 API 成本），同时保留支持 `codex` / `claude` / `openai` 兼容接口的可选批处理 CLI。
 
@@ -108,7 +108,7 @@ public-figure-profiler/
 │       ├── dedupe.py               # URL / Hash / Shingle 三级去重与同源转载标记
 │       └── grader.py               # A/B/C/D 评级、立场分类与中英 length_units
 ├── references/
-│   ├── frameworks/                 # Core v3 + 3 正交按需透镜（interests / operational-code / depth）
+│   ├── frameworks/                 # Core v3 + depth（Deep 默认双挂）+ 2 场景透镜（interests / operational-code）
 │   ├── archive/                    # 已归档 8 个传统量表（仅显式点名时按需加载）
 │   ├── output-schema.md            # v3 底稿规范与 <=60 行极简 Ledger JSON
 │   ├── narrative-template.md       # 《纽约客》人物特稿模板
@@ -123,7 +123,7 @@ public-figure-profiler/
 ## 设计哲学（Design Philosophy）
 
 1. **工程的归脚本，推理的归大模型**：采集、去重、篇幅计量与引文回查全部由确定性 Python 脚本以 0 LLM Token 完成；大模型只专注高密度一手语料的细读、竞争假设证伪与非虚构叙事。
-2. **反伪定量、反填表通胀**：删掉噪声词频锚点与 8 重重叠量表，只保留一个高密度 Core v3 底座与至多一个按需透镜。
+2. **反伪定量、反填表通胀**：删掉噪声词频锚点与 8 重重叠量表，只保留 Core v3 底座、Deep 模式默认双挂的 `depth` 心理成因透镜与至多一个场景透镜。
 3. **证据门禁绝不假绿**：0 引证即阻断，无引号行为事实断言同样校验来源存在性，未通过核验的引文硬性禁止进入特稿直引。
 4. **跨时间复利**：人物认知不是一次性静态文本，每次重跑强制对账旧预测，沉淀可检验的判断校准曲线。
 

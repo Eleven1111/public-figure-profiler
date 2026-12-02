@@ -343,6 +343,72 @@ def verify_narrative(
     )
 
 
+_PSYCH_TRAIT_RE = re.compile(r"特质倾向|性格特质|特质层|核心特质")
+_PSYCH_STYLE_RE = re.compile(r"行事风格|压力反应|行为模式|行事层|决策风格")
+_PSYCH_EXPLANATION_RE = re.compile(r"心理解释|深层动因|心理机制|心理运作链|心理底座|为何反复")
+_PSYCH_AUDIENCE_RE = re.compile(r"受众敏感度|跨受众|不同受众|受众偏移|受众场合")
+_PSYCH_DEPTH_RE = re.compile(r"高频隐喻|核心隐喻|自我角色定位|深层张力|心理张力|形成路径|framework:depth|depth\.md")
+
+
+@dataclass
+class PsychologyCheckReport:
+    has_trait_layer: bool
+    has_style_layer: bool
+    has_explanation_layer: bool
+    has_audience_sensitivity: bool
+    has_depth_representation: bool
+    missing_items: list[str]
+
+    @property
+    def passed(self) -> bool:
+        return not self.missing_items
+
+    def to_markdown(self) -> str:
+        status = "PASSED" if self.passed else "FAILED"
+        lines = [
+            f"## 心理侧写完整性门禁（{status}）",
+            f"- 三层心理拆解（特质 / 行事 / 心理解释）："
+            f"`trait={self.has_trait_layer}` · `style={self.has_style_layer}` · `explanation={self.has_explanation_layer}`",
+            f"- 跨受众敏感度对比：`{self.has_audience_sensitivity}`",
+            f"- 深层表征与张力（depth）：`{self.has_depth_representation}`",
+        ]
+        if self.missing_items:
+            lines.append("- **缺失项（Deep 模式阻断）**：")
+            for item in self.missing_items:
+                lines.append(f"  - {item}")
+        return "\n".join(lines) + "\n"
+
+
+def verify_psychology(markdown: str) -> PsychologyCheckReport:
+    """检查 Deep 模式底稿是否完成 core.md §A 三层心理侧写、跨受众敏感度与 depth 深层表征。"""
+    has_trait = bool(_PSYCH_TRAIT_RE.search(markdown))
+    has_style = bool(_PSYCH_STYLE_RE.search(markdown))
+    has_explanation = bool(_PSYCH_EXPLANATION_RE.search(markdown))
+    has_audience = bool(_PSYCH_AUDIENCE_RE.search(markdown))
+    has_depth = bool(_PSYCH_DEPTH_RE.search(markdown))
+
+    missing: list[str] = []
+    if not has_trait:
+        missing.append("缺少特质层（特质倾向/核心特质）")
+    if not has_style:
+        missing.append("缺少行事层（行事风格/压力反应/行为模式）")
+    if not has_explanation:
+        missing.append("缺少心理解释层（心理解释/深层动因/心理运作链）")
+    if not has_audience:
+        missing.append("缺少跨受众敏感度对比（受众敏感度/跨受众/不同受众）")
+    if not has_depth:
+        missing.append("缺少 depth 深层表征（高频隐喻/自我角色定位/深层张力/形成路径）")
+
+    return PsychologyCheckReport(
+        has_trait_layer=has_trait,
+        has_style_layer=has_style,
+        has_explanation_layer=has_explanation,
+        has_audience_sensitivity=has_audience,
+        has_depth_representation=has_depth,
+        missing_items=missing,
+    )
+
+
 def _load_sources_from_pack(pack_path: Path) -> list[dict]:
     pack = json.loads(pack_path.read_text(encoding="utf-8"))
     sources = []
@@ -359,6 +425,11 @@ def main() -> int:
     parser.add_argument("--evidence-pack", required=True, help="Path to evidence_pack.json")
     parser.add_argument("--narrative", default="", help="Optional path to .特稿.md")
     parser.add_argument("--style-check", action="store_true", help="Run chinese-nonfiction-style selfcheck.py")
+    parser.add_argument(
+        "--require-psychology",
+        action="store_true",
+        help="Enforce Deep-mode psychological profiling completeness gate",
+    )
     parser.add_argument("--out", default="", help="Optional path to write verification markdown")
     args = parser.parse_args()
 
@@ -368,6 +439,11 @@ def main() -> int:
     output_md = vrep.to_markdown()
 
     failed = vrep.gate_status != "PASSED"
+    if args.require_psychology:
+        prep = verify_psychology(report_md)
+        output_md += "\n---\n\n" + prep.to_markdown()
+        if not prep.passed:
+            failed = True
     if args.narrative:
         nar_md = Path(args.narrative).read_text(encoding="utf-8")
         nrep = verify_narrative(

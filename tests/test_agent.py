@@ -100,14 +100,23 @@ class TestResolveFrameworks:
     def test_object_type_business_preset(self):
         result = resolve_frameworks(None, "business")
         assert result == OBJECT_TYPE_PRESETS["business"]
+        assert result == ["core", "depth", "interests"]
 
-    def test_object_type_political_includes_operational_code(self):
+    def test_object_type_political_includes_depth_and_operational_code(self):
         result = resolve_frameworks(None, "political")
-        assert result == ["core", "operational-code"]
+        assert result == ["core", "depth", "operational-code"]
+
+    def test_quick_mode_omits_depth_by_default(self):
+        assert resolve_frameworks(None, None, mode="quick") == ["core"]
+        assert resolve_frameworks(None, "business", mode="quick") == ["core", "interests"]
+        assert resolve_frameworks(None, "political", mode="quick") == ["core", "operational-code"]
 
     def test_explicit_overrides_object_type(self):
         result = resolve_frameworks("core", "political")
         assert result == ["core"]
+
+    def test_explicit_depth_kept_in_quick_mode(self):
+        assert resolve_frameworks("core,depth", None, mode="quick") == ["core", "depth"]
 
     def test_case_insensitive(self):
         result = resolve_frameworks("CORE,Big5,LoC", None)

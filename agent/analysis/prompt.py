@@ -1,4 +1,4 @@
-"""Build the v3 analysis prompt (Core v3 + <=1 optional lens + prior dossier + slim Ledger JSON)."""
+"""Build the v3 analysis prompt (Core v3 + Deep default depth + <=1 scenario lens + prior dossier + slim Ledger JSON)."""
 from __future__ import annotations
 
 import re

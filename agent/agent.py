@@ -42,24 +42,28 @@ from .dossier import (
 )
 
 
-ACTIVE_FRAMEWORKS = ["core", "interests", "operational-code", "depth"]
+ACTIVE_FRAMEWORKS = ["core", "depth", "interests", "operational-code"]
 ARCHIVED_FRAMEWORKS = [
     "big5", "loc", "cit", "lta", "motives", "values-hierarchy", "ems", "dark-triad",
 ]
 ALL_FRAMEWORKS = ACTIVE_FRAMEWORKS + ARCHIVED_FRAMEWORKS
-DEFAULT_FRAMEWORKS = ["core"]
+DEFAULT_FRAMEWORKS = ["core", "depth"]
 ANALYSIS_BACKENDS = ("claude", "codex", "openai", "both")
 
 OBJECT_TYPE_PRESETS: dict[str, list[str]] = {
-    "business": ["core", "interests"],
-    "political": ["core", "operational-code"],
-    "scholar": ["core"],
-    "artist": ["core"],
-    "general": ["core"],
+    "business": ["core", "depth", "interests"],
+    "political": ["core", "depth", "operational-code"],
+    "scholar": ["core", "depth"],
+    "artist": ["core", "depth"],
+    "general": ["core", "depth"],
 }
 
 
-def resolve_frameworks(raw: str | None, object_type: str | None) -> list[str]:
+def resolve_frameworks(
+    raw: str | None,
+    object_type: str | None,
+    mode: str = "deep",
+) -> list[str]:
     if raw:
         token = raw.strip().lower()
         if token == "all":
@@ -81,8 +85,12 @@ def resolve_frameworks(raw: str | None, object_type: str | None) -> list[str]:
         preset = OBJECT_TYPE_PRESETS.get(object_type.lower())
         if preset is None:
             raise ValueError(f"未知 object_type: {object_type}")
-        return list(preset)
-    return list(DEFAULT_FRAMEWORKS)
+        resolved = list(preset)
+    else:
+        resolved = list(DEFAULT_FRAMEWORKS)
+    if (mode or "deep").strip().lower() == "quick":
+        return [f for f in resolved if f != "depth"]
+    return resolved
 
 
 def make_slug(name: str) -> str:
@@ -234,7 +242,7 @@ def main() -> None:
             sys.exit(1)
 
     try:
-        frameworks = resolve_frameworks(args.frameworks, args.object_type)
+        frameworks = resolve_frameworks(args.frameworks, args.object_type, mode=args.mode)
     except ValueError as e:
         parser.error(str(e))
 
