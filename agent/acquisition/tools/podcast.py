@@ -1,4 +1,4 @@
-"""Podcast search via Podcast Index API with Tavily fallback."""
+"""Podcast episode search via Podcast Index (/search/byperson) with full-text Tavily fallback."""
 from __future__ import annotations
 
 import hashlib
@@ -10,9 +10,10 @@ import requests
 
 
 def search_podcast(query: str, max_results: int = 5) -> list[dict]:
-    """Search for podcast episodes mentioning the target person.
+    """Search for podcast episodes featuring the target person.
 
-    Uses Podcast Index API if keys are set; otherwise falls back to Tavily.
+    Uses Podcast Index `/search/byperson` (episodes, not just channels) if keys are set;
+    otherwise falls back to Tavily/DDG without truncating full content.
     """
     api_key = os.environ.get("PODCAST_INDEX_KEY")
     api_secret = os.environ.get("PODCAST_INDEX_SECRET")
@@ -23,14 +24,14 @@ def search_podcast(query: str, max_results: int = 5) -> list[dict]:
         except Exception as exc:
             print(f"[podcast] Podcast Index failed ({exc}), falling back to Tavily", file=sys.stderr)
 
-    # Fallback: Tavily/DDG web search for podcast episodes
     from .search import _search
-    results = _search(f"podcast episode interview {query}", max_results)
+    results = _search(f"podcast episode transcript interview {query}", max_results)
     return [
         {
             "url": r["url"],
             "title": r["title"],
-            "description": r["content"][:600],
+            "content": r.get("content", ""),
+            "description": r.get("content", ""),
             "audio_url": "",
             "published_date": r.get("published_date", ""),
         }
@@ -47,25 +48,26 @@ def _podcast_index_search(
     ).hexdigest()
 
     resp = requests.get(
-        "https://api.podcastindex.org/api/1.0/search/byterm",
+        "https://api.podcastindex.org/api/1.0/search/byperson",
         params={"q": query, "max": num, "fulltext": True},
         headers={
             "X-Auth-Date": str(ts),
             "X-Auth-Key": api_key,
             "Authorization": auth_hash,
-            "User-Agent": "PublicFigureProfiler/2.0",
+            "User-Agent": "PublicFigureProfiler/3.0",
         },
         timeout=15,
     )
     resp.raise_for_status()
-    feeds = resp.json().get("feeds", [])
+    items = resp.json().get("items", [])
     return [
         {
             "url": ep.get("link", ""),
             "title": ep.get("title", ""),
-            "description": (ep.get("description", "") or "")[:600],
-            "audio_url": ep.get("url", ""),
+            "content": ep.get("description", "") or "",
+            "description": ep.get("description", "") or "",
+            "audio_url": ep.get("enclosureUrl", ""),
             "published_date": "",
         }
-        for ep in feeds[:num]
+        for ep in items[:num]
     ]
